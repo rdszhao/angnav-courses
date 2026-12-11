@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Angular Nav Courses</title>
+<meta name="description" content="Make courses for the Angular Nav data field on your phone.">
+<meta name="theme-color" content="#0f2a3d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Courses">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Layout: one screen. Header, chart-like map on top, a scrolling panel of legs and the copy step
+   below. Colours borrow the watch field: orange for turns, deep-water navy for legs. */
+:root {
+  --ink: #0f2a3d;        /* deep water navy: text, legs */
+  --paper: #f6f8f9;      /* page ground, slightly cool */
+  --card: #ffffff;
+  --line: #d3dce2;       /* hairlines */
+  --muted: #557080;      /* secondary text */
+  --turn: #f59a00;       /* the watch's target orange, a touch deeper for white ground */
+  --turn-ink: #3a2400;
+  --bend: #8a9aa5;       /* not-a-turn grey */
+  --ok: #1d7a46;
+  --warn: #b3261e;
+  --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
+    --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
+  --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper); color: var(--ink); font: 16px/1.4 var(--body);
+  display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--turn); outline-offset: 2px; }
+
+header {
+  display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+  background: var(--ink); color: var(--paper);
+}
+#name {
+  flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 2px solid transparent;
+  font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; color: var(--paper); padding: 4px 0;
+}
+#name:focus { outline: none; border-bottom-color: var(--turn); }
+.hbtn {
+  background: transparent; color: var(--paper); border: 2px solid currentColor; border-radius: 8px;
+  padding: 6px 12px; font-weight: 700; white-space: nowrap;
+}
+
+#map { flex: 1 1 55%; min-height: 240px; background: #aad3df; }
+.leaflet-container { font-family: var(--body); }
+
+#panel {
+  flex: 1 1 45%; overflow-y: auto; background: var(--card); border-top: 1px solid var(--line);
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; gap: 12px;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  flex: 1 1 auto; border: 2px solid var(--ink); background: var(--card); border-radius: 10px;
+  padding: 10px 12px; font-weight: 700; min-height: 48px;
+}
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--turn); border-color: var(--turn); color: var(--turn-ink); font-size: 1.1rem; }
+.note { margin: 0; color: var(--muted); font-size: .9rem; }
+.note.example { color: var(--ink); background: color-mix(in srgb, var(--turn) 18%, var(--card)); padding: 8px 10px; border-radius: 8px; }
+#status { min-height: 1.2em; }
+#status.bad, .bad { color: var(--warn); }
+#status.good { color: var(--ok); }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+th { font: 600 .8rem/1 var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+td.num, th.num { text-align: right; }
+td.leg { font: 700 1.15rem/1 var(--display); letter-spacing: .02em; }
+#total { font: 700 1.25rem/1.2 var(--display); letter-spacing: .02em; margin: 0; }
+
+#manual { width: 100%; min-height: 84px; font: .85rem/1.3 ui-monospace, Menlo, monospace; border: 2px solid var(--ink); border-radius: 8px; padding: 8px; background: var(--paper); color: var(--ink); }
+details summary { font-weight: 700; cursor: pointer; }
+ol { margin: 8px 0 0; padding-left: 1.4em; }
+ol li { margin: 4px 0; }
+
+/* Map markers: S and F chips, numbered turn bullseyes like the watch's target icon, grey dots for bends. */
+.mk { display: grid; place-items: center; font: 700 15px/1 var(--display); border-radius: 50%; }
+.mk.turn { width: 30px; height: 30px; background: var(--turn); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff; }
+.mk.end { width: 30px; height: 30px; background: #0f2a3d; color: #fff; border: 3px solid #fff; border-radius: 6px; }
+.mk.bend { width: 14px; height: 14px; background: #8a9aa5; border: 2px solid #fff; }
+.popbtn { border: 2px solid #b3261e; color: #b3261e; background: #fff; border-radius: 8px; padding: 8px 12px; font-weight: 700; }
+
+dialog {
+  border: 0; border-radius: 14px; padding: 0; width: min(92vw, 420px); max-height: 85dvh;
+  background: var(--card); color: var(--ink);
+}
+dialog::backdrop { background: rgba(5, 15, 25, .55); }
+.dlg { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.dlg h2 { margin: 0; font: 700 1.6rem/1 var(--display); }
+.list { display: flex; flex-direction: column; gap: 6px; max-height: 40dvh; overflow-y: auto; }
+.list button {
+  text-align: left; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 10px 12px;
+  display: flex; justify-content: space-between; gap: 8px;
+}
+.list button[aria-current="true"] { border: 2px solid var(--turn); }
+.list small { color: var(--muted); white-space: nowrap; }
+label.turnset { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8px; padding: 6px 8px; background: var(--paper); }
+.danger { border-color: var(--warn); color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <input id="name" aria-label="Course name" autocomplete="off">
+  <button class="hbtn" id="open-courses" type="button">Courses</button>
+</header>
+
+<div id="map" aria-label="Map. Tap to add the next point."></div>
+
+<section id="panel">
+  <p class="note example" id="example-note" hidden>This is an example course. Change it, or open Courses to start your own.</p>
+  <div class="row">
+    <button class="btn" id="here" type="button">+ Add at my position</button>
+    <button class="btn" id="undo" type="button">Undo</button>
+  </div>
+  <p class="note" id="hint">Tap the map to add the next point. Drag a point to move it. Tap a point to delete it.</p>
+  <table>
+    <thead><tr><th>Leg</th><th class="num">Distance</th><th class="num">Bearing</th></tr></thead>
+    <tbody id="legs"></tbody>
+  </table>
+  <p id="total"></p>
+  <button class="btn primary" id="copy" type="button">Copy for watch</button>
+  <p class="note" id="status" role="status" aria-live="polite"></p>
+  <div id="manual-wrap" hidden>
+    <p class="note">Copy this text, then paste it in Garmin Connect:</p>
+    <textarea id="manual" readonly></textarea>
+  </div>
+  <details open>
+    <summary>Paste it in Garmin Connect</summary>
+    <ol>
+      <li>Open the Garmin Connect app and tap your watch.</li>
+      <li>Open Connect IQ apps, then Angular Nav, then Settings.</li>
+      <li>Tap Course, paste, and save.</li>
+      <li>Sync the watch. The field loads the new course.</li>
+    </ol>
+  </details>
+  <p class="note">Grey dots are bends the watch does not count as turns. It steers straight past them, as the dark lines show.</p>
+</section>
+
+<dialog id="courses">
+  <div class="dlg">
+    <h2>Courses</h2>
+    <div class="row">
+      <button class="btn" id="new" type="button">New course</button>
+      <button class="btn" id="import" type="button">Open GPX file</button>
+    </div>
+    <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>
+    <div class="list" id="list"></div>
+    <label class="turnset">Counts as a turn above <input type="number" id="turn" min="5" max="90" step="1" inputmode="numeric"> degrees</label>
+    <p class="note">Match the watch setting (20 unless you changed it).</p>
+    <div class="row">
+      <button class="btn danger" id="delete" type="button">Delete this course</button>
+      <button class="btn" id="close" type="button">Done</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

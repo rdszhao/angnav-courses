@@ -40,7 +40,8 @@ export function parseGpx(xml) {
     for (const m of String(xml).matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "g"))) {
       const lat = attr(m[1], "lat");
       const lon = attr(m[1], "lon");
-      if (valid(lat, lon)) out.push({ lat, lon });
+      // a point at exactly 0,0 is what a GPS device writes before it has a fix
+      if (valid(lat, lon) && !(lat === 0 && lon === 0)) out.push({ lat, lon });
     }
     if (out.length) return out;
   }

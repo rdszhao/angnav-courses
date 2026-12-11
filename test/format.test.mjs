@@ -62,3 +62,7 @@ test("import of a dense track with one corner keeps 3", () => {
 test("setting limit is 16000", () => {
   assert.equal(SETTING_LIMIT, 16000);
 });
+
+test("gpx skips a point at exactly 0,0 (written before a GPS fix)", () => {
+  assert.deepEqual(parseGpx(`<trkpt lat="0" lon="0"/><trkpt lat="21.3" lon="-157.8"/><trkpt lat="21.4" lon="-157.8"/>`), pts([[21.3, -157.8], [21.4, -157.8]]));
+});
