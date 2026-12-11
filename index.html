@@ -7,8 +7,8 @@
 <meta name="description" content="Make courses for the Angular Nav data field on your phone.">
 <meta name="theme-color" content="#0f2a3d">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="favicon.png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Courses">
@@ -28,6 +28,8 @@
   --turn: #f59a00;       /* the watch's target orange, a touch deeper for white ground */
   --turn-ink: #3a2400;
   --bend: #8a9aa5;       /* not-a-turn grey */
+  --bar: #0f2a3d;        /* header: deep water in both themes */
+  --bar-ink: #f6f8f9;
   --ok: #1d7a46;
   --warn: #b3261e;
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
@@ -38,12 +40,14 @@
   :root:not([data-theme="light"]) {
     --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
     --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+    --bar: #06131d; --bar-ink: #e6eef3;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
   --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+  --bar: #06131d; --bar-ink: #e6eef3;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -59,15 +63,15 @@ button { cursor: pointer; }
 
 header {
   display: flex; align-items: center; gap: 8px; padding: 8px 16px;
-  background: var(--ink); color: var(--paper);
+  background: var(--bar); color: var(--bar-ink);
 }
 #name {
   flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 2px solid transparent;
-  font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; color: var(--paper); padding: 4px 0;
+  font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink); padding: 4px 0;
 }
 #name:focus { outline: none; border-bottom-color: var(--turn); }
 .hbtn {
-  background: transparent; color: var(--paper); border: 2px solid currentColor; border-radius: 8px;
+  background: transparent; color: var(--bar-ink); border: 2px solid currentColor; border-radius: 8px;
   padding: 6px 12px; font-weight: 700; white-space: nowrap;
 }
 
@@ -76,8 +80,13 @@ header {
 
 #panel {
   flex: 1 1 45%; overflow-y: auto; background: var(--card); border-top: 1px solid var(--line);
-  padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 16px 0;
   display: flex; flex-direction: column; gap: 12px;
+}
+/* The copy step stays pinned to the bottom of the panel, however long the leg table gets. */
+.copybar {
+  position: sticky; bottom: 0; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--card); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
 }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn {
@@ -145,14 +154,12 @@ label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8
     <button class="btn" id="here" type="button">+ Add at my position</button>
     <button class="btn" id="undo" type="button">Undo</button>
   </div>
-  <p class="note" id="hint">Tap the map to add the next point. Drag a point to move it. Tap a point to delete it.</p>
+  <p class="note" id="hint">Tap the map to add the next point. Drag S, F or a numbered point to move it. Tap any point to delete it.</p>
   <table>
     <thead><tr><th>Leg</th><th class="num">Distance</th><th class="num">Bearing</th></tr></thead>
     <tbody id="legs"></tbody>
   </table>
   <p id="total"></p>
-  <button class="btn primary" id="copy" type="button">Copy for watch</button>
-  <p class="note" id="status" role="status" aria-live="polite"></p>
   <div id="manual-wrap" hidden>
     <p class="note">Copy this text, then paste it in Garmin Connect:</p>
     <textarea id="manual" readonly></textarea>
@@ -167,6 +174,10 @@ label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8
     </ol>
   </details>
   <p class="note">Grey dots are bends the watch does not count as turns. It steers straight past them, as the dark lines show.</p>
+  <div class="copybar">
+    <button class="btn primary" id="copy" type="button">Copy for watch</button>
+    <p class="note" id="status" role="status" aria-live="polite"></p>
+  </div>
 </section>
 
 <dialog id="courses">

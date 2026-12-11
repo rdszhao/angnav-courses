@@ -1,7 +1,7 @@
 // Wires the turn rule, formats and saved courses to the map.
 
 import { roles, legs } from "./geo.js";
-import { toWatch, parseGpx, reduceImport, SETTING_LIMIT } from "./format.js";
+import { toWatch, parseGpx, reduceImport, snap, watchProblem } from "./format.js";
 import { listCourses, saveCourse, deleteCourse, newId } from "./store.js";
 
 const EXAMPLE = {
@@ -62,10 +62,16 @@ map.on("dblclick", () => clearTimeout(tapTimer));
 
 // ---------------------------------------------------------------- editing
 
+// What undo restores: the points, and whether this was still the example.
+function snapshot() {
+  return { points: course.points.map((p) => ({ ...p })), example: !!course.example, id: course.id, name: course.name };
+}
+
 function change(fn) {
-  undoStack.push(course.points.map((p) => ({ ...p })));
+  undoStack.push(snapshot());
   if (undoStack.length > 50) undoStack.shift();
-  course.points = fn(course.points);
+  course.points = fn(course.points).map(snap);
+  delete el.status.dataset.sticky;   // a "Copied." message no longer describes this course
   if (course.example) {
     // editing the example turns it into the owner's own course
     course.example = false;
@@ -78,9 +84,17 @@ function change(fn) {
 
 el.undo.addEventListener("click", () => {
   if (!undoStack.length) return;
-  course.points = undoStack.pop();
+  const prev = undoStack.pop();
+  if (prev.example && !course.example) {
+    // undoing the first edit of the example: drop the copy that edit saved
+    pending = null;
+    clearTimeout(saveTimer);
+    deleteCourse(course.id);
+  }
+  Object.assign(course, prev);
+  delete el.status.dataset.sticky;
   render();
-  queueSave();
+  if (!course.example) queueSave();
 });
 
 el.here.addEventListener("click", () => {
@@ -88,15 +102,26 @@ el.here.addEventListener("click", () => {
     say("Location not available.", "bad");
     return;
   }
+  const forCourse = course;
+  el.here.disabled = true;
   say("Finding your position…");
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      el.here.disabled = false;
+      if (course !== forCourse) {
+        say("Position found, but you changed course, so it was not added.");
+        return;
+      }
       const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       change((pts) => [...pts, p]);
       map.panTo([p.lat, p.lon]);
+      el.status.dataset.sticky = "1";
       say(`Added a point at your position (within ${Math.round(pos.coords.accuracy)} m).`, "good");
     },
-    () => say("Location not available. Check that location is allowed for this page.", "bad"),
+    () => {
+      el.here.disabled = false;
+      say("Location not available. Check that location is allowed for this page.", "bad");
+    },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
   );
 });
@@ -130,7 +155,7 @@ function render() {
   pts.forEach((p, i) => {
     const role = r[i];
     const label = role === "start" ? "S" : role === "finish" ? "F" : role === "turn" ? String(++turnNo) : "";
-    const m = L.marker([p.lat, p.lon], { icon: icon(role, label), draggable: true, autoPan: true, zIndexOffset: role === "bend" ? 0 : 500 });
+    const m = L.marker([p.lat, p.lon], { icon: icon(role, label), draggable: role !== "bend", autoPan: true, zIndexOffset: role === "bend" ? 0 : 500 });
     m.on("dragstart", () => m.closePopup());
     m.on("dragend", () => {
       const ll = m.getLatLng().wrap();
@@ -162,17 +187,17 @@ function render() {
   const km = ls.reduce((s, l) => s + l.metres, 0) / 1000;
   el.total.textContent = pts.length < 2 ? "" : `Total ${km.toFixed(2)} km · ${turns} ${turns === 1 ? "turn" : "turns"}`;
 
-  const text = toWatch(pts);
-  el.copy.disabled = pts.length < 2 || text.length > SETTING_LIMIT;
+  const problem = watchProblem(pts, course.turnDeg);
+  el.copy.disabled = !!problem;
   el.manualWrap.hidden = true;
   // A warning stays until it is fixed; the save message only replaces the neutral line.
   el.status.dataset.warning = "1";
   if (pts.length === 0) say("Tap the map to add the start.");
-  else if (pts.length === 1) say("Add at least 2 points.");
-  else if (text.length > SETTING_LIMIT) say(`Too long for the watch setting (${text.length.toLocaleString()} of 16,000 characters). Delete some points.`, "bad");
+  else if (pts.length === 1) say(problem);
+  else if (problem) say(problem, "bad");
   else {
     delete el.status.dataset.warning;
-    if (!el.status.dataset.sticky) say(`${text.length} characters, fits the watch setting.`);
+    if (!el.status.dataset.sticky) say(`${toWatch(pts).length} characters, fits the watch setting.`);
   }
   delete el.status.dataset.sticky;
 }
@@ -212,7 +237,7 @@ window.addEventListener("pagehide", flushSave);
 function open(c) {
   flushSave();
   clearTimeout(tapTimer);
-  course = { ...c, points: c.points.map((p) => ({ ...p })), turnDeg: c.turnDeg || 20 };
+  course = { ...c, points: c.points.map(snap), turnDeg: c.turnDeg || 20 };
   undoStack = [];
   render();
   fit();
@@ -226,6 +251,7 @@ function fit() {
 // ---------------------------------------------------------------- copy
 
 el.copy.addEventListener("click", async () => {
+  if (watchProblem(course.points, course.turnDeg)) return;
   const text = toWatch(course.points);
   try {
     await navigator.clipboard.writeText(text);
@@ -237,6 +263,7 @@ el.copy.addEventListener("click", async () => {
     el.manualWrap.hidden = false;
     el.manual.focus();
     el.manual.select();
+    el.manual.setSelectionRange(0, text.length);   // iOS ignores select() on read-only fields
     say("Your browser did not allow copying. Copy the text below.", "bad");
   }
 });
@@ -275,6 +302,7 @@ $("open-courses").addEventListener("click", () => {
   fillList();
   el.turn.value = course.turnDeg;
   resetDelete();
+  el.del.hidden = !!course.example;
   el.dialog.showModal();
 });
 $("close").addEventListener("click", () => el.dialog.close());

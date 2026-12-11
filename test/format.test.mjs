@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toWatch, fromWatch, parseGpx, reduceImport, SETTING_LIMIT } from "../js/format.js";
+import { toWatch, fromWatch, parseGpx, reduceImport, SETTING_LIMIT, snap, watchProblem } from "../js/format.js";
 
 const pts = (list) => list.map(([lat, lon]) => ({ lat, lon }));
 const C = pts([[21.285, -157.84], [21.285, -157.805], [21.24, -157.77], [21.28, -157.73]]);
@@ -65,4 +65,33 @@ test("setting limit is 16000", () => {
 
 test("gpx skips a point at exactly 0,0 (written before a GPS fix)", () => {
   assert.deepEqual(parseGpx(`<trkpt lat="0" lon="0"/><trkpt lat="21.3" lon="-157.8"/><trkpt lat="21.4" lon="-157.8"/>`), pts([[21.3, -157.8], [21.4, -157.8]]));
+});
+
+test("snap rounds to the 5 decimals the watch reads", () => {
+  assert.deepEqual(snap({ lat: 21.123456789, lon: -157.000004 }), { lat: 21.12346, lon: -157 });
+});
+
+test("snapped points survive the trip through the watch text unchanged", () => {
+  const raw = [{ lat: 21.2850049, lon: -157.8400051 }, { lat: 21.28500001, lon: -157.80500999 }];
+  const snapped = raw.map(snap);
+  assert.deepEqual(fromWatch(toWatch(snapped)), snapped);
+});
+
+test("watchProblem: a good course has none", () => {
+  assert.equal(watchProblem(C), null);
+});
+
+test("watchProblem: fewer than 2 points", () => {
+  assert.equal(watchProblem([]), "Add at least 2 points.");
+  assert.equal(watchProblem([C[0]]), "Add at least 2 points.");
+});
+
+test("watchProblem: all points within 1 m, which the watch rejects", () => {
+  const p = C[0];
+  assert.match(watchProblem([p, { lat: p.lat + 0.000005, lon: p.lon }]), /too close together/);
+});
+
+test("watchProblem: over the setting limit", () => {
+  const long = Array.from({ length: 900 }, (_, i) => ({ lat: 21.3 + (i % 2) * 0.0005, lon: -157.9 + i * 0.0003 }));
+  assert.match(watchProblem(long), /^Too long for the watch setting \(17,999 of 16,000 characters\)/);
 });

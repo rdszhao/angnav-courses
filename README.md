@@ -4,7 +4,8 @@ A phone web page for making courses for the Angular Nav data field (Garmin fenix
 
 Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home screen.
 
-- Tap the map to add points. Drag a point to move it, tap it to delete it.
+- Tap the map to add points. Drag a numbered point, S or F to move it. Tap any point to delete it.
+  Grey dots stay put, so you can pan the map from them.
 - "Add at my position" adds a point where you stand.
 - Turns are shown exactly as the watch will use them: corners sharper than the turn angle
   (20 degrees by default) are numbered; grey dots are bends the watch steers straight past.

@@ -1,9 +1,28 @@
 // Reading and writing courses: the watch's point-list text and GPX files.
 
-import { distance, simplify } from "./geo.js";
+import { distance, simplify, legs } from "./geo.js";
 
 // The data field's Course setting holds at most this many characters.
 export const SETTING_LIMIT = 16000;
+
+// Round a point to the 5 decimals (about 1 m) the watch text carries, so the page checks turns on
+// exactly the numbers the watch will read.
+export function snap(p) {
+  return { lat: Number(p.lat.toFixed(5)), lon: Number(p.lon.toFixed(5)) };
+}
+
+// Why this course cannot go to the watch, or null when it can.
+export function watchProblem(points, turnDeg = 20) {
+  if (points.length < 2) return "Add at least 2 points.";
+  if (legs(points, turnDeg).length === 0) {
+    return "The points are too close together for the watch. Move the finish away from the start.";
+  }
+  const n = toWatch(points).length;
+  if (n > SETTING_LIMIT) {
+    return `Too long for the watch setting (${n.toLocaleString("en-US")} of 16,000 characters). Delete some points.`;
+  }
+  return null;
+}
 
 // "lat,lon;lat,lon;..." with 5 decimals (about 1 m), as the data field reads it.
 export function toWatch(points) {

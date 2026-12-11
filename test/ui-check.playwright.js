@@ -2,6 +2,10 @@
 // against 'python3 -m http.server 8765' in this folder.
 async (page) => {
   const R = {};
+  // the local server allows caching; always load the current files
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   const fresh = async (seed) => {
     await page.goto('http://localhost:8765/');
     await page.evaluate((s) => { localStorage.clear(); if (s) localStorage.setItem('angnav.courses.v1', JSON.stringify(s)); }, seed);
