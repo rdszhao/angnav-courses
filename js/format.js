@@ -12,9 +12,9 @@ export function snap(p) {
 }
 
 // Why this course cannot go to the watch, or null when it can.
-export function watchProblem(points, turnDeg = 20) {
+export function watchProblem(points) {
   if (points.length < 2) return "Add at least 2 points.";
-  if (legs(points, turnDeg).length === 0) {
+  if (legs(points).length === 0) {
     return "The points are too close together for the watch. Move the finish away from the start.";
   }
   const n = toWatch(points).length;
@@ -52,7 +52,8 @@ function attr(attrs, name) {
 }
 
 // Route points if the file has any, otherwise track points, otherwise waypoints, the same order
-// the data field uses.
+// the data field uses. isTrack is true for track points: a recorded track, which reduceImport
+// should cut down to its corners. Route points and waypoints are chosen points and all count.
 export function parseGpx(xml) {
   for (const tag of ["rtept", "trkpt", "wpt"]) {
     const out = [];
@@ -62,12 +63,12 @@ export function parseGpx(xml) {
       // a point at exactly 0,0 is what a GPS device writes before it has a fix
       if (valid(lat, lon) && !(lat === 0 && lon === 0)) out.push({ lat, lon });
     }
-    if (out.length) return out;
+    if (out.length) return { points: out, isTrack: tag === "trkpt" };
   }
-  return [];
+  return { points: [], isTrack: false };
 }
 
-// Reduce an imported track to its corners so it fits the setting and is easy to edit.
+// Reduce a recorded track to its corners so it fits the setting and is easy to edit.
 export function reduceImport(points) {
   const spaced = [];
   for (const p of points) {

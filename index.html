@@ -18,16 +18,16 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 /* Layout: one screen. Header, chart-like map on top, a scrolling panel of legs and the copy step
-   below. Colours borrow the watch field: orange for turns, deep-water navy for legs. */
+   below. Colours borrow the watch field: orange for waypoints, deep-water navy for legs. */
 :root {
   --ink: #0f2a3d;        /* deep water navy: text, legs */
   --paper: #f6f8f9;      /* page ground, slightly cool */
   --card: #ffffff;
   --line: #d3dce2;       /* hairlines */
   --muted: #557080;      /* secondary text */
-  --turn: #f59a00;       /* the watch's target orange, a touch deeper for white ground */
-  --turn-ink: #3a2400;
-  --bend: #8a9aa5;       /* not-a-turn grey */
+  --wp: #f59a00;         /* the watch's target orange, a touch deeper for white ground */
+  --wp-ink: #3a2400;
+  --dropped: #8a9aa5;    /* skipped-point grey */
   --bar: #0f2a3d;        /* header: deep water in both themes */
   --bar-ink: #f6f8f9;
   --ok: #1d7a46;
@@ -39,14 +39,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
-    --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+    --wp: #ffaa00; --wp-ink: #2a1a00; --dropped: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
     --bar: #06131d; --bar-ink: #e6eef3;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
-  --turn: #ffaa00; --turn-ink: #2a1a00; --bend: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
+  --wp: #ffaa00; --wp-ink: #2a1a00; --dropped: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
   --bar: #06131d; --bar-ink: #e6eef3;
   color-scheme: dark;
 }
@@ -59,7 +59,7 @@ body {
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 3px solid var(--turn); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--wp); outline-offset: 2px; }
 
 header {
   display: flex; align-items: center; gap: 8px; padding: 8px 16px;
@@ -69,7 +69,7 @@ header {
   flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 2px solid transparent;
   font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink); padding: 4px 0;
 }
-#name:focus { outline: none; border-bottom-color: var(--turn); }
+#name:focus { outline: none; border-bottom-color: var(--wp); }
 .hbtn {
   background: transparent; color: var(--bar-ink); border: 2px solid currentColor; border-radius: 8px;
   padding: 6px 12px; font-weight: 700; white-space: nowrap;
@@ -94,9 +94,9 @@ header {
   padding: 10px 12px; font-weight: 700; min-height: 48px;
 }
 .btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--turn); border-color: var(--turn); color: var(--turn-ink); font-size: 1.1rem; }
+.btn.primary { background: var(--wp); border-color: var(--wp); color: var(--wp-ink); font-size: 1.1rem; }
 .note { margin: 0; color: var(--muted); font-size: .9rem; }
-.note.example { color: var(--ink); background: color-mix(in srgb, var(--turn) 18%, var(--card)); padding: 8px 10px; border-radius: 8px; }
+.note.example { color: var(--ink); background: color-mix(in srgb, var(--wp) 18%, var(--card)); padding: 8px 10px; border-radius: 8px; }
 #status { min-height: 1.2em; }
 #status.bad, .bad { color: var(--warn); }
 #status.good { color: var(--ok); }
@@ -113,11 +113,11 @@ details summary { font-weight: 700; cursor: pointer; }
 ol { margin: 8px 0 0; padding-left: 1.4em; }
 ol li { margin: 4px 0; }
 
-/* Map markers: S and F chips, numbered turn bullseyes like the watch's target icon, grey dots for bends. */
+/* Map markers: S and F chips, numbered waypoint bullseyes like the watch's target icon, grey dots for skipped points. */
 .mk { display: grid; place-items: center; font: 700 15px/1 var(--display); border-radius: 50%; }
-.mk.turn { width: 30px; height: 30px; background: var(--turn); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff; }
+.mk.wp { width: 30px; height: 30px; background: var(--wp); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff; }
 .mk.end { width: 30px; height: 30px; background: #0f2a3d; color: #fff; border: 3px solid #fff; border-radius: 6px; }
-.mk.bend { width: 14px; height: 14px; background: #8a9aa5; border: 2px solid #fff; }
+.mk.dropped { width: 14px; height: 14px; background: #8a9aa5; border: 2px solid #fff; }
 .popbtn { border: 2px solid #b3261e; color: #b3261e; background: #fff; border-radius: 8px; padding: 8px 12px; font-weight: 700; }
 
 dialog {
@@ -132,10 +132,8 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   text-align: left; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 10px 12px;
   display: flex; justify-content: space-between; gap: 8px;
 }
-.list button[aria-current="true"] { border: 2px solid var(--turn); }
+.list button[aria-current="true"] { border: 2px solid var(--wp); }
 .list small { color: var(--muted); white-space: nowrap; }
-label.turnset { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8px; padding: 6px 8px; background: var(--paper); }
 .danger { border-color: var(--warn); color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
@@ -154,7 +152,7 @@ label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8
     <button class="btn" id="here" type="button">+ Add at my position</button>
     <button class="btn" id="undo" type="button">Undo</button>
   </div>
-  <p class="note" id="hint">Tap the map to add the next point. Drag S, F or a numbered point to move it. Tap any point to delete it.</p>
+  <p class="note" id="hint">Tap the map to add the next waypoint. Drag a point to move it. Tap a point to delete it.</p>
   <table>
     <thead><tr><th>Leg</th><th class="num">Distance</th><th class="num">Bearing</th></tr></thead>
     <tbody id="legs"></tbody>
@@ -173,7 +171,7 @@ label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8
       <li>Sync the watch. The field loads the new course.</li>
     </ol>
   </details>
-  <p class="note">Grey dots are bends the watch does not count as turns. It steers straight past them, as the dark lines show.</p>
+  <p class="note">Every point is a waypoint. The watch steers from each one to the next, and its rhumb line is the leg you are on. A grey dot is under 10 m from the point before it, so the watch skips it.</p>
   <div class="copybar">
     <button class="btn primary" id="copy" type="button">Copy for watch</button>
     <p class="note" id="status" role="status" aria-live="polite"></p>
@@ -189,8 +187,6 @@ label.turnset input { width: 5em; border: 2px solid var(--ink); border-radius: 8
     </div>
     <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>
     <div class="list" id="list"></div>
-    <label class="turnset">Counts as a turn above <input type="number" id="turn" min="5" max="90" step="1" inputmode="numeric"> degrees</label>
-    <p class="note">Match the watch setting (20 unless you changed it).</p>
     <div class="row">
       <button class="btn danger" id="delete" type="button">Delete this course</button>
       <button class="btn" id="close" type="button">Done</button>

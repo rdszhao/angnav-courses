@@ -57,10 +57,10 @@ async (page) => {
   R.g5_deleteUnavailable = (await page.isHidden('#delete')) || (await page.isDisabled('#delete'));
   await page.click('#close');
 
-  // g6: grey bend dots are not draggable; turns are
-  await fresh([{ id: 'D', name: 'D', points: [two[0], { lat: 21.28501, lon: -157.8225 }, two[1]], turnDeg: 20, updated: 4 }]);
-  R.g6_bendFixed = await page.$eval('.mk.bend', m => !m.parentElement.classList.contains('leaflet-marker-draggable'));
-  R.g6_endsDraggable = await page.$eval('.mk.end', m => m.parentElement.classList.contains('leaflet-marker-draggable'));
+  // g6: a point near the straight line is a numbered waypoint, and it can be dragged
+  await fresh([{ id: 'D', name: 'D', points: [two[0], { lat: 21.28501, lon: -157.8225 }, two[1]], updated: 4 }]);
+  R.g6_isWaypoint = (await page.$$eval('.mk.wp', m => m.map(x => x.textContent))).join() === '1';
+  R.g6_draggable = await page.$eval('.mk.wp', m => m.parentElement.classList.contains('leaflet-marker-draggable'));
 
   // g7: a tapped point is stored at the watch's 5 decimals
   await fresh([{ id: 'E', name: 'E', points: two, turnDeg: 20, updated: 5 }]);

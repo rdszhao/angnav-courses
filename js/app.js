@@ -1,4 +1,4 @@
-// Wires the turn rule, formats and saved courses to the map.
+// Wires the waypoint rules, formats and saved courses to the map.
 
 import { roles, legs } from "./geo.js";
 import { toWatch, parseGpx, reduceImport, snap, watchProblem } from "./format.js";
@@ -7,7 +7,6 @@ import { listCourses, saveCourse, deleteCourse, newId } from "./store.js";
 const EXAMPLE = {
   name: "Example course",
   example: true,
-  turnDeg: 20,
   points: [
     { lat: 21.285, lon: -157.84 },
     { lat: 21.285, lon: -157.805 },
@@ -20,11 +19,11 @@ const $ = (id) => document.getElementById(id);
 const el = {
   name: $("name"), legs: $("legs"), total: $("total"), copy: $("copy"), status: $("status"),
   undo: $("undo"), here: $("here"), manualWrap: $("manual-wrap"), manual: $("manual"),
-  exampleNote: $("example-note"), dialog: $("courses"), list: $("list"), turn: $("turn"),
+  exampleNote: $("example-note"), dialog: $("courses"), list: $("list"),
   file: $("file"), del: $("delete"),
 };
 
-let course = null;   // {id, name, points, turnDeg, example?}
+let course = null;   // {id, name, points, example?}
 let undoStack = [];
 let saveTimer = null;
 
@@ -40,13 +39,12 @@ L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", {
   attribution: 'Marks &copy; <a href="https://www.openseamap.org">OpenSeaMap</a>',
 }).addTo(map);
 
-const pathLine = L.polyline([], { color: "#8a9aa5", weight: 2, dashArray: "4 6", interactive: false }).addTo(map);
 const legLine = L.polyline([], { color: "#0f2a3d", weight: 4, opacity: 0.9, interactive: false }).addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 
 function icon(role, label) {
-  if (role === "bend") return L.divIcon({ className: "", html: '<div class="mk bend"></div>', iconSize: [14, 14] });
-  const cls = role === "turn" ? "turn" : "end";
+  if (role === "dropped") return L.divIcon({ className: "", html: '<div class="mk dropped"></div>', iconSize: [14, 14] });
+  const cls = role === "waypoint" ? "wp" : "end";
   return L.divIcon({ className: "", html: `<div class="mk ${cls}">${label}</div>`, iconSize: [30, 30] });
 }
 
@@ -140,22 +138,21 @@ el.name.addEventListener("input", () => {
 
 function render() {
   const pts = course.points;
-  const r = roles(pts, course.turnDeg);
-  const ls = legs(pts, course.turnDeg);
+  const r = roles(pts);
+  const ls = legs(pts);
 
   el.name.value = course.name;
   el.exampleNote.hidden = !course.example;
   el.undo.disabled = undoStack.length === 0;
 
-  pathLine.setLatLngs(pts.map((p) => [p.lat, p.lon]));
   legLine.setLatLngs(ls.length ? [ls[0], ...ls].map((l, k) => (k === 0 ? pts[l.from] : pts[l.to])).map((p) => [p.lat, p.lon]) : []);
 
   markerLayer.clearLayers();
-  let turnNo = 0;
+  let wpNo = 0;
   pts.forEach((p, i) => {
     const role = r[i];
-    const label = role === "start" ? "S" : role === "finish" ? "F" : role === "turn" ? String(++turnNo) : "";
-    const m = L.marker([p.lat, p.lon], { icon: icon(role, label), draggable: role !== "bend", autoPan: true, zIndexOffset: role === "bend" ? 0 : 500 });
+    const label = role === "start" ? "S" : role === "finish" ? "F" : role === "waypoint" ? String(++wpNo) : "";
+    const m = L.marker([p.lat, p.lon], { icon: icon(role, label), draggable: true, autoPan: true, zIndexOffset: role === "dropped" ? 0 : 500 });
     m.on("dragstart", () => m.closePopup());
     m.on("dragend", () => {
       const ll = m.getLatLng().wrap();
@@ -183,11 +180,10 @@ function render() {
       return tr;
     }),
   );
-  const turns = r.filter((x) => x === "turn").length;
   const km = ls.reduce((s, l) => s + l.metres, 0) / 1000;
-  el.total.textContent = pts.length < 2 ? "" : `Total ${km.toFixed(2)} km · ${turns} ${turns === 1 ? "turn" : "turns"}`;
+  el.total.textContent = pts.length < 2 ? "" : `Total ${km.toFixed(2)} km · ${ls.length} ${ls.length === 1 ? "leg" : "legs"}`;
 
-  const problem = watchProblem(pts, course.turnDeg);
+  const problem = watchProblem(pts);
   el.copy.disabled = !!problem;
   el.manualWrap.hidden = true;
   // A warning stays until it is fixed; the save message only replaces the neutral line.
@@ -224,7 +220,7 @@ function flushSave() {
   const c = pending;
   pending = null;
   if (!c || c.example) return;
-  const ok = saveCourse({ id: c.id, name: c.name, points: c.points, turnDeg: c.turnDeg });
+  const ok = saveCourse({ id: c.id, name: c.name, points: c.points });
   if (c !== course || (ok && el.status.dataset.warning)) return;
   el.status.dataset.sticky = "1";
   say(ok ? "Saved on this phone." : "Could not save on this phone. You can still copy the course.", ok ? "good" : "bad");
@@ -237,7 +233,7 @@ window.addEventListener("pagehide", flushSave);
 function open(c) {
   flushSave();
   clearTimeout(tapTimer);
-  course = { ...c, points: c.points.map(snap), turnDeg: c.turnDeg || 20 };
+  course = { ...c, points: c.points.map(snap) };
   undoStack = [];
   render();
   fit();
@@ -251,7 +247,7 @@ function fit() {
 // ---------------------------------------------------------------- copy
 
 el.copy.addEventListener("click", async () => {
-  if (watchProblem(course.points, course.turnDeg)) return;
+  if (watchProblem(course.points)) return;
   const text = toWatch(course.points);
   try {
     await navigator.clipboard.writeText(text);
@@ -300,7 +296,6 @@ function fillList() {
 
 $("open-courses").addEventListener("click", () => {
   fillList();
-  el.turn.value = course.turnDeg;
   resetDelete();
   el.del.hidden = !!course.example;
   el.dialog.showModal();
@@ -309,9 +304,9 @@ $("close").addEventListener("click", () => el.dialog.close());
 
 $("new").addEventListener("click", () => {
   const today = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  open({ id: newId(), name: `Course ${today}`, points: [], turnDeg: course.turnDeg });
+  open({ id: newId(), name: `Course ${today}`, points: [] });
   el.dialog.close();
-  saveCourse({ id: course.id, name: course.name, points: [], turnDeg: course.turnDeg });
+  saveCourse({ id: course.id, name: course.name, points: [] });
 });
 
 $("import").addEventListener("click", () => el.file.click());
@@ -319,24 +314,15 @@ el.file.addEventListener("change", async () => {
   const f = el.file.files[0];
   el.file.value = "";
   if (!f) return;
-  const pts = reduceImport(parseGpx(await f.text()));
+  // a recorded track is cut down to its corners; route points and waypoints all count
+  const gpx = parseGpx(await f.text());
+  const pts = gpx.isTrack ? reduceImport(gpx.points) : gpx.points;
   el.dialog.close();
   if (pts.length < 2) {
     say("No course points found in that file.", "bad");
     return;
   }
-  open({ id: newId(), name: f.name.replace(/\.gpx$/i, ""), points: pts, turnDeg: course.turnDeg });
-  queueSave();
-});
-
-el.turn.addEventListener("change", () => {
-  const v = Math.round(Number(el.turn.value));
-  if (!(v >= 5 && v <= 90)) {
-    el.turn.value = course.turnDeg;
-    return;
-  }
-  course.turnDeg = v;
-  render();
+  open({ id: newId(), name: f.name.replace(/\.gpx$/i, ""), points: pts });
   queueSave();
 });
 

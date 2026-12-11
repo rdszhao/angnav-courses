@@ -1,6 +1,7 @@
-// The turn rule of the Angular Nav data field, ported from source/Course.mc so the page shows
-// exactly the turns the watch will use. Points are {lat, lon} in degrees; bearings are degrees
-// clockwise from north.
+// How the Angular Nav data field reads a course, ported from source/Course.mc so the page shows
+// exactly the waypoints the watch will use. Every point is a waypoint, except one under 10 m from
+// the previous one. simplify() reduces recorded GPX tracks to their corners. Points are
+// {lat, lon} in degrees; bearings are degrees clockwise from north.
 
 const EARTH_R = 6371000;
 const SIMPLIFY_TOL_M = 25;
@@ -23,11 +24,6 @@ export function bearing(a, b) {
   const [dLat, dLon] = flat(a, b);
   const deg = Math.atan2(dLon, dLat) / RAD;
   return (deg + 360) % 360;
-}
-
-// Wrap an angle in degrees into -180..180.
-function norm(d) {
-  return ((((d + 180) % 360) + 360) % 360) - 180;
 }
 
 // Distance in metres from p to the straight segment a-b.
@@ -90,47 +86,32 @@ function spaced(points) {
   return kept;
 }
 
-// Indices of start, turns and finish.
-function turnIndices(points, turnDeg) {
-  const sp = spaced(points);
-  if (sp.length < 2) return sp;
-  const corners = simplify(sp.map((i) => points[i])).map((j) => sp[j]);
-  const turns = [corners[0]];
-  for (let m = 1; m < corners.length - 1; m++) {
-    const last = points[turns[turns.length - 1]];
-    const here = points[corners[m]];
-    const bend = norm(bearing(here, points[corners[m + 1]]) - bearing(last, here));
-    if (Math.abs(bend) > turnDeg) turns.push(corners[m]);
-  }
-  turns.push(corners[corners.length - 1]);
-  return turns;
-}
-
-// "start", "turn", "bend" or "finish" for each point. A bend is a point the watch drops or does
-// not count as a turn.
-export function roles(points, turnDeg = 20) {
+// "start", "waypoint", "dropped" or "finish" for each point. A dropped point is one the watch
+// skips because it is under 10 m from the previous waypoint.
+export function roles(points) {
   if (points.length === 0) return [];
   if (points.length === 1) return ["start"];
-  const turns = turnIndices(points, turnDeg);
-  const out = points.map(() => "bend");
-  turns.forEach((i, k) => {
-    out[i] = k === 0 ? "start" : k === turns.length - 1 ? "finish" : "turn";
+  const kept = spaced(points);
+  const out = points.map(() => "dropped");
+  kept.forEach((i, k) => {
+    out[i] = k === 0 ? "start" : k === kept.length - 1 ? "finish" : "waypoint";
   });
   return out;
 }
 
-// The legs the watch steers: straight from start to each turn and on to the finish.
-export function legs(points, turnDeg = 20) {
+// The legs the watch steers: straight from each waypoint to the next. The rhumb line on the
+// watch is the leg from the previous waypoint to the next one.
+export function legs(points) {
   if (points.length < 2) return [];
-  const turns = turnIndices(points, turnDeg);
-  const name = (k) => (k === 0 ? "Start" : k === turns.length - 1 ? "Finish" : String(k));
+  const kept = spaced(points);
+  const name = (k) => (k === 0 ? "Start" : k === kept.length - 1 ? "Finish" : String(k));
   const out = [];
-  for (let k = 0; k < turns.length - 1; k++) {
-    const a = points[turns[k]];
-    const b = points[turns[k + 1]];
+  for (let k = 0; k < kept.length - 1; k++) {
+    const a = points[kept[k]];
+    const b = points[kept[k + 1]];
     out.push({
-      from: turns[k],
-      to: turns[k + 1],
+      from: kept[k],
+      to: kept[k + 1],
       label: `${name(k)} → ${name(k + 1)}`,
       metres: distance(a, b),
       bearing: bearing(a, b),

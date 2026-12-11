@@ -29,24 +29,26 @@ test("reading a watch string skips junk and incomplete pairs", () => {
   assert.deepEqual(fromWatch(" 21.1, -157.1 ;\n21.2,-157.2; 21.3 ;abc"), pts([[21.1, -157.1], [21.2, -157.2]]));
 });
 
-test("gpx prefers route points", () => {
-  assert.deepEqual(parseGpx(gpxWithWptAndRtept), pts([[21.3, -157.3], [21.4, -157.4], [21.5, -157.5]]));
+test("gpx prefers route points, which are not a recorded track", () => {
+  assert.deepEqual(parseGpx(gpxWithWptAndRtept), { points: pts([[21.3, -157.3], [21.4, -157.4], [21.5, -157.5]]), isTrack: false });
 });
 
-test("gpx falls back to track points", () => {
-  assert.equal(parseGpx(gpxTrkOnly).length, 4);
+test("gpx falls back to track points, marked as a recorded track", () => {
+  const g = parseGpx(gpxTrkOnly);
+  assert.equal(g.points.length, 4);
+  assert.equal(g.isTrack, true);
 });
 
 test("gpx falls back to waypoints", () => {
-  assert.equal(parseGpx(`<gpx><wpt lat="1" lon="2"/><wpt lat="3" lon="4"/></gpx>`).length, 2);
+  assert.deepEqual(parseGpx(`<gpx><wpt lat="1" lon="2"/><wpt lat="3" lon="4"/></gpx>`), { points: pts([[1, 2], [3, 4]]), isTrack: false });
 });
 
 test("gpx with single quotes and lon before lat", () => {
-  assert.deepEqual(parseGpx(`<trkpt lon='-157.8' lat='21.3'/>`), pts([[21.3, -157.8]]));
+  assert.deepEqual(parseGpx(`<trkpt lon='-157.8' lat='21.3'/>`).points, pts([[21.3, -157.8]]));
 });
 
 test("gpx with no points gives an empty list", () => {
-  assert.deepEqual(parseGpx("<gpx></gpx>"), []);
+  assert.deepEqual(parseGpx("<gpx></gpx>"), { points: [], isTrack: false });
 });
 
 test("import of a dense straight track keeps 2 points", () => {
@@ -64,7 +66,7 @@ test("setting limit is 16000", () => {
 });
 
 test("gpx skips a point at exactly 0,0 (written before a GPS fix)", () => {
-  assert.deepEqual(parseGpx(`<trkpt lat="0" lon="0"/><trkpt lat="21.3" lon="-157.8"/><trkpt lat="21.4" lon="-157.8"/>`), pts([[21.3, -157.8], [21.4, -157.8]]));
+  assert.deepEqual(parseGpx(`<trkpt lat="0" lon="0"/><trkpt lat="21.3" lon="-157.8"/><trkpt lat="21.4" lon="-157.8"/>`).points, pts([[21.3, -157.8], [21.4, -157.8]]));
 });
 
 test("snap rounds to the 5 decimals the watch reads", () => {
