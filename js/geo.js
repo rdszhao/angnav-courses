@@ -1,11 +1,11 @@
 // The turn rule of the Angular Nav data field, ported from source/Course.mc so the page shows
 // exactly the turns the watch will use. Points are {lat, lon} in degrees; bearings are degrees
-// clockwise from north. Course.mc also halves the points when a file has over 500; imports are
-// reduced to corners first (format.js), so that case does not arise here.
+// clockwise from north.
 
 const EARTH_R = 6371000;
 const SIMPLIFY_TOL_M = 25;
 const SPACING_M = 10;
+const MAX_POINTS = 500;
 const RAD = Math.PI / 180;
 
 function flat(a, b) {
@@ -69,13 +69,19 @@ export function simplify(points, tolM = SIMPLIFY_TOL_M) {
   return keep.flatMap((k, i) => (k ? [i] : []));
 }
 
-// Indices the watch keeps while reading the course: a point under 10 m from the previous kept one
-// is skipped, but the last point is always added back if it is over 1 m away.
+// Indices the watch keeps while reading the course: a point under the spacing (10 m) from the
+// previous kept one is skipped; at 500 kept points every other one is dropped and the spacing
+// doubles; the last point is always added back if it is over 1 m away.
 function spaced(points) {
-  const kept = [];
+  let kept = [];
+  let spacing = SPACING_M;
   points.forEach((p, i) => {
-    if (kept.length && distance(points[kept[kept.length - 1]], p) < SPACING_M) return;
+    if (kept.length && distance(points[kept[kept.length - 1]], p) < spacing) return;
     kept.push(i);
+    if (kept.length >= MAX_POINTS) {
+      kept = kept.filter((_, k) => k % 2 === 0);
+      spacing *= 2;
+    }
   });
   const last = points.length - 1;
   if (last > 0 && kept[kept.length - 1] !== last && distance(points[kept[kept.length - 1]], points[last]) > 1) {

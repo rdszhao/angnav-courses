@@ -68,3 +68,12 @@ test("no points, one point, two points", () => {
   assert.deepEqual(legs([C[0]]), []);
   assert.deepEqual(roles(C.slice(0, 2)), ["start", "finish"]);
 });
+
+test("over 500 points the watch keeps every other one, so the page does too", () => {
+  // zigzag: every point is a sharp corner, 30 m along and 50 m to alternate sides
+  const zz = Array.from({ length: 520 }, (_, i) => ({ lat: 21.3 + (i % 2) * 50 / 111195, lon: -157.8 + i * 30 / 103600 }));
+  const r = roles(zz);
+  assert.equal(r[1], "bend");
+  assert.equal(r[3], "bend");
+  assert.equal(r[2], "bend"); // the kept even points lie on one straight line
+});

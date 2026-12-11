@@ -30,7 +30,7 @@ let saveTimer = null;
 
 // ---------------------------------------------------------------- map
 
-const map = L.map("map", { zoomControl: true, tap: true }).setView([21.27, -157.79], 12);
+const map = L.map("map", { zoomControl: true }).setView([21.27, -157.79], 12);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -50,9 +50,15 @@ function icon(role, label) {
   return L.divIcon({ className: "", html: `<div class="mk ${cls}">${label}</div>`, iconSize: [30, 30] });
 }
 
+// A tap adds a point after a short wait, so a double-tap can zoom instead. Longitudes are
+// wrapped into -180..180, because the watch drops points outside that range.
+let tapTimer = null;
 map.on("click", (e) => {
-  change((pts) => [...pts, { lat: e.latlng.lat, lon: e.latlng.lng }]);
+  const ll = e.latlng.wrap();
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => change((pts) => [...pts, { lat: ll.lat, lon: ll.lng }]), 280);
 });
+map.on("dblclick", () => clearTimeout(tapTimer));
 
 // ---------------------------------------------------------------- editing
 
@@ -127,7 +133,7 @@ function render() {
     const m = L.marker([p.lat, p.lon], { icon: icon(role, label), draggable: true, autoPan: true, zIndexOffset: role === "bend" ? 0 : 500 });
     m.on("dragstart", () => m.closePopup());
     m.on("dragend", () => {
-      const ll = m.getLatLng();
+      const ll = m.getLatLng().wrap();
       change((list) => list.map((q, k) => (k === i ? { lat: ll.lat, lon: ll.lng } : q)));
     });
     const pop = document.createElement("div");
@@ -159,10 +165,15 @@ function render() {
   const text = toWatch(pts);
   el.copy.disabled = pts.length < 2 || text.length > SETTING_LIMIT;
   el.manualWrap.hidden = true;
+  // A warning stays until it is fixed; the save message only replaces the neutral line.
+  el.status.dataset.warning = "1";
   if (pts.length === 0) say("Tap the map to add the start.");
   else if (pts.length === 1) say("Add at least 2 points.");
   else if (text.length > SETTING_LIMIT) say(`Too long for the watch setting (${text.length.toLocaleString()} of 16,000 characters). Delete some points.`, "bad");
-  else if (!el.status.dataset.sticky) say(`${text.length} characters, fits the watch setting.`);
+  else {
+    delete el.status.dataset.warning;
+    if (!el.status.dataset.sticky) say(`${text.length} characters, fits the watch setting.`);
+  }
   delete el.status.dataset.sticky;
 }
 
@@ -173,17 +184,34 @@ function say(msg, tone = "") {
 
 // ---------------------------------------------------------------- saving
 
+let pending = null;   // the course object waiting to be saved
+
 function queueSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (course.example) return;
-    const ok = saveCourse({ id: course.id, name: course.name, points: course.points, turnDeg: course.turnDeg });
-    el.status.dataset.sticky = "1";
-    say(ok ? "Saved on this phone." : "Could not save on this phone. You can still copy the course.", ok ? "good" : "bad");
-  }, 1000);
+  pending = course;
+  saveTimer = setTimeout(flushSave, 1000);
 }
 
+// Save the edited course now. Called by the timer, before switching course and when the page is
+// hidden, so a quick switch or a jump to Garmin Connect never loses the last change.
+function flushSave() {
+  clearTimeout(saveTimer);
+  const c = pending;
+  pending = null;
+  if (!c || c.example) return;
+  const ok = saveCourse({ id: c.id, name: c.name, points: c.points, turnDeg: c.turnDeg });
+  if (c !== course || (ok && el.status.dataset.warning)) return;
+  el.status.dataset.sticky = "1";
+  say(ok ? "Saved on this phone." : "Could not save on this phone. You can still copy the course.", ok ? "good" : "bad");
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushSave();
+});
+window.addEventListener("pagehide", flushSave);
+
 function open(c) {
+  flushSave();
+  clearTimeout(tapTimer);
   course = { ...c, points: c.points.map((p) => ({ ...p })), turnDeg: c.turnDeg || 20 };
   undoStack = [];
   render();
@@ -296,6 +324,8 @@ el.del.addEventListener("click", () => {
     setTimeout(resetDelete, 4000);
     return;
   }
+  pending = null;   // do not save the course being deleted
+  clearTimeout(saveTimer);
   deleteCourse(course.id);
   const rest = listCourses();
   open(rest[0] || EXAMPLE);
