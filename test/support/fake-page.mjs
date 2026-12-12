@@ -3,7 +3,14 @@
 
 class Classes {
   constructor(el) { this.el = el; }
-  contains(c) { return this.el.className.split(/\s+/).includes(c); }
+  list() { return this.el.className.split(/\s+/).filter(Boolean); }
+  contains(c) { return this.list().includes(c); }
+  add(c) { if (!this.contains(c)) this.el.className = [...this.list(), c].join(" "); }
+  remove(c) { this.el.className = this.list().filter((x) => x !== c).join(" "); }
+}
+
+class Style {
+  setProperty(k, v) { this[k] = String(v); }
 }
 
 export class El {
@@ -24,6 +31,8 @@ export class El {
     this.open = false;
     this._text = "";
     this.textWrites = 0;
+    this.style = new Style();
+    this.checked = false;
   }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn); }
@@ -50,7 +59,10 @@ export class El {
   get childElementCount() { return this.children.length; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return this.attrs[k] ?? null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  contains(c) { for (let n = c; n; n = n.parent) if (n === this) return true; return false; }
   focus() { fake.document.activeElement = this; }
+  blur() { if (fake.document.activeElement === this) fake.document.activeElement = null; }
   select() {}
   setSelectionRange() {}
   showModal() { this.open = true; }
@@ -76,8 +88,11 @@ function makeLeaflet(log) {
     map(id, options) {
       log.mapOptions = options;
       const m = evented({
-        setView() { return m; },
+        setView(c, z) { log.view = { center: c, zoom: z }; return m; },
         fitBounds(b) { log.fitted = b; return m; },
+        flyToBounds(b) { log.fitted = b; log.flown = true; return m; },
+        flyTo(c, z) { log.view = { center: c, zoom: z }; log.flown = true; return m; },
+        getZoom() { return 12; },
         panTo() { return m; },
         closePopup() { return m; },
       });
@@ -85,7 +100,17 @@ function makeLeaflet(log) {
       return m;
     },
     tileLayer() { return evented({ addTo() { return this; } }); },
-    polyline(lls) { const p = { latlngs: lls, addTo() { return p; }, setLatLngs(l) { p.latlngs = l; return p; } }; log.line = p; return p; },
+    polyline(lls, options = {}) {
+      const p = evented({ latlngs: lls, options, addTo() { return p; }, setLatLngs(l) { p.latlngs = l; return p; } });
+      log.lines.push(p);
+      return p;
+    },
+    control: Object.assign((options = {}) => {
+      const c = { options, addTo(m) { c.container = c.onAdd ? c.onAdd(m) : null; log.controls.push(c); return c; } };
+      return c;
+    }, { zoom: (options = {}) => ({ options, addTo() { log.controls.push({ zoom: true, options }); return this; } }) }),
+    DomUtil: { create: (tag, className) => Object.assign(new El(tag), { className }) },
+    DomEvent: { disableClickPropagation() {}, on() {} },
     layerGroup() {
       const g = {
         layers: new Set(),
@@ -108,6 +133,7 @@ function makeLeaflet(log) {
         setLatLng(x) { m.moves++; pos = Array.isArray(x) ? latLng(x[0], x[1]) : latLng(x.lat, x.lng); return m; },
         setIcon(i) { m.options.icon = i; return m; },
         setZIndexOffset(z) { m.options.zIndexOffset = z; return m; },
+        addTo() { log.extraMarkers.push(m); return m; },
         bindPopup(c) { m.popup = c; return m; },
         closePopup() { return m; },
         getElement() { return null; },
@@ -125,7 +151,9 @@ function makeLeaflet(log) {
 let loads = 0;
 
 // Fresh fakes and a fresh app.js. leaflet: false loads the page as if Leaflet failed to download.
-export async function load({ leaflet = true, clipboard = "ok", execCommand = false } = {}) {
+// hash is the page's URL hash when it loads; share: "ok", "cancel" or "none" (no navigator.share);
+// fetch answers place searches.
+export async function load({ leaflet = true, clipboard = "ok", execCommand = false, hash = "", share = "none", fetch = null } = {}) {
   const ids = new Map();
   const document = {
     activeElement: null,
@@ -136,7 +164,7 @@ export async function load({ leaflet = true, clipboard = "ok", execCommand = fal
     createElement: (tag) => new El(tag),
     execCommand: (cmd) => { log.execCommand = cmd; return execCommand; },
   };
-  const log = { markers: [], groups: [], clipboard: null, geo: [] };
+  const log = { markers: [], extraMarkers: [], groups: [], lines: [], controls: [], clipboard: null, geo: [], shared: null, replaced: [], fetches: [] };
   const navigator = {
     clipboard: clipboard === "none" ? undefined : {
       writeText: async (t) => { if (clipboard === "deny") throw new Error("denied"); log.clipboard = t; },
@@ -144,12 +172,37 @@ export async function load({ leaflet = true, clipboard = "ok", execCommand = fal
     geolocation: {
       getCurrentPosition: (ok, err, opts) => log.geo.push({ ok, err, opts }),
     },
+    onLine: true,
   };
+  if (share !== "none") {
+    navigator.share = async (data) => {
+      if (share === "cancel") throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+      log.shared = data;
+    };
+  }
+  const location = { hash, pathname: "/angnav-courses/", search: "", origin: "https://example.test" };
+  Object.defineProperty(location, "href", { get: () => `${location.origin}${location.pathname}${location.search}${location.hash}` });
+  const history = {
+    replaceState(state, title, url) {
+      log.replaced.push(url);
+      const i = String(url).indexOf("#");
+      location.hash = i < 0 ? "" : String(url).slice(i);
+    },
+  };
+  const winListeners = {};
   Object.assign(fake, { document, log, ids });
   globalThis.document = document;
   Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true, writable: true });
   globalThis.L = leaflet ? makeLeaflet(log) : undefined;
   globalThis.window = globalThis;
+  globalThis.location = location;
+  globalThis.history = history;
+  globalThis.addEventListener = (type, fn) => { (winListeners[type] ||= []).push(fn); };
+  globalThis.fetch = async (url, opts) => {
+    log.fetches.push(url);
+    if (!fetch) throw new TypeError("no network in tests");
+    return fetch(url, opts);
+  };
   let error = null;
   try {
     await import(`../../js/app.js?load=${++loads}`);
@@ -161,6 +214,9 @@ export async function load({ leaflet = true, clipboard = "ok", execCommand = fal
     $, log, error,
     markers: () => (log.groups[0] ? log.groups[0].getLayers() : []),
     status: () => $("status").textContent,
+    toast: () => $("toast").textContent,
+    hitLine: () => log.lines[1],
+    goTo: (h) => { location.hash = h; (winListeners.hashchange || []).forEach((f) => f()); },
     legs: () => $("legs").children.length,
     tap: (lat, lng) => log.map.fire("click", { latlng: latLng(lat, lng) }),
     dblclick: () => log.map.fire("dblclick", {}),

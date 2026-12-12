@@ -1,8 +1,12 @@
 // Wires the waypoint rules and formats to the map. Nothing is saved: a course lasts only while
-// the page is open.
+// the page is open, or travels in a share link's hash.
 
 import { toWatch, importGpx, review, snap } from "./format.js";
 import { SMALL_MAX_POINTS } from "./geo.js";
+import { insertOnLine, reversed } from "./edit.js";
+import { courseToHash, courseFromHash } from "./share.js";
+import { formatDistance, toUnit, unitLabel, DEFAULT_UNIT } from "./units.js";
+import { createSearch } from "./search.js";
 
 const EXAMPLE = {
   name: "Example course",
@@ -19,18 +23,36 @@ const EXAMPLE = {
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const TAP_DELAY_MS = 280;          // a tap waits this long, so a double-tap can zoom instead
 const LOCATE_GIVE_UP_MS = 30000;   // an unanswered location request (an ignored permission prompt)
+const TOAST_MS = 3200;
+const TOAST_LONG_MS = 6500;
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  name: $("name"), legs: $("legs"), total: $("total"), copy: $("copy"), status: $("status"),
-  undo: $("undo"), here: $("here"), manualWrap: $("manual-wrap"), manual: $("manual"),
-  exampleNote: $("example-note"), smallNote: $("small-note"), dialog: $("courses"), file: $("file"),
-  newCourse: $("new"),
+  name: $("name"), legs: $("legs"), copy: $("copy"), status: $("status"), toast: $("toast"),
+  undo: $("undo"), here: $("here"), reverse: $("reverse"), share: $("share"),
+  manualWrap: $("manual-wrap"), manual: $("manual"), manualLabel: $("manual-label"),
+  exampleNote: $("example-note"), smallNote: $("small-note"), importNote: $("import-note"), importNoteText: $("import-note-text"),
+  empty: $("empty"), readout: $("readout"), legTable: $("leg-table"), lineHint: $("line-hint"),
+  totalValue: $("total-value"), totalUnit: $("total-unit"), legCount: $("leg-count"),
+  dialog: $("courses"), file: $("file"), newCourse: $("new"), newLabel: $("new-label"),
+  search: $("search"), searchForm: $("search-form"), searchPop: $("search-pop"), searchResults: $("search-results"),
+  searchMsg: $("search-msg"), searchLive: $("search-live"), searchClear: $("search-clear"), locate: $("locate"),
 };
 
 function say(msg, tone = "") {
   el.status.textContent = msg;
-  el.status.className = `note ${tone}`;
+  el.status.className = tone;
+}
+
+// A short message that goes away by itself. Warnings about the course stay in the status line.
+let toastTimer = null;
+function toast(msg, tone = "good", ms = tone === "bad" ? TOAST_LONG_MS : TOAST_MS) {
+  clearTimeout(toastTimer);
+  const box = document.createElement("div");
+  box.className = `toast ${tone}`;
+  box.textContent = msg;
+  el.toast.replaceChildren(box);
+  toastTimer = setTimeout(() => el.toast.replaceChildren(), ms);
 }
 
 // Leaflet comes from a CDN. Without it (offline) there is no map to work on.
@@ -40,10 +62,13 @@ if (!globalThis.L) {
   throw new Error("Leaflet did not load");
 }
 
+const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 // Points are never changed in place: an edit makes a new list, so undo can keep the old lists
 // themselves rather than copies.
 let course = null;   // {name, points, example?}
 let undoStack = [];
+let unit = DEFAULT_UNIT;
 
 const point = (lat, lon) => snap({ lat, lon });
 
@@ -51,7 +76,7 @@ const point = (lat, lon) => snap({ lat, lon });
 
 // worldCopyJump keeps the view on the world copy where longitudes are -180..180, so a tapped
 // point (wrapped into that range for the watch) appears where it was tapped.
-const map = L.map("map", { zoomControl: true, worldCopyJump: true }).setView([21.27, -157.79], 12);
+const map = L.map("map", { zoomControl: false, worldCopyJump: true }).setView([21.27, -157.79], 12);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -61,8 +86,22 @@ L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", {
   attribution: 'Marks &copy; <a href="https://www.openseamap.org">OpenSeaMap</a>',
 }).addTo(map);
 
+// Zoom and locate sit at the bottom right, in reach of a thumb.
+L.control.zoom({ position: "bottomright" }).addTo(map);
+const locateControl = L.control({ position: "bottomright" });
+locateControl.onAdd = () => {
+  const box = L.DomUtil.create("div", "leaflet-bar leaflet-control leaflet-control-locate");
+  box.appendChild(el.locate);
+  L.DomEvent.disableClickPropagation(box);
+  return box;
+};
+locateControl.addTo(map);
+
 const legLine = L.polyline([], { color: "#0f2a3d", weight: 4, opacity: 0.9, interactive: false }).addTo(map);
+// A wide invisible line over the legs takes taps that add a point on the line.
+const legHit = L.polyline([], { weight: 26, opacity: 0, interactive: true, className: "leg-hit" }).addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
+let meMarker = null;
 
 // One icon per look, made once.
 const icons = new Map();
@@ -76,15 +115,28 @@ function icon(role, label) {
   return icons.get(key);
 }
 
-// A tap adds a point after a short wait, so a double-tap can zoom instead. Longitudes are
-// wrapped into -180..180, because the watch drops points outside that range.
+// A tap adds a point after a short wait, so a double-tap can zoom instead. A tap on the course
+// line puts the point into that leg; anywhere else it goes on the end. Longitudes are wrapped
+// into -180..180, because the watch drops points outside that range.
 let tapTimer = null;
+let lineTapped = false;
+legHit.on("click", () => {
+  lineTapped = true;   // the map's click follows straight after
+});
 map.on("click", (e) => {
+  const onLine = lineTapped;
+  lineTapped = false;
   const ll = e.latlng.wrap();
   clearTimeout(tapTimer);
-  tapTimer = setTimeout(() => change((pts) => [...pts, point(ll.lat, ll.lng)]), TAP_DELAY_MS);
+  tapTimer = setTimeout(() => {
+    const p = point(ll.lat, ll.lng);
+    change((pts) => (onLine ? insertOnLine(pts, p) : [...pts, p]));
+  }, TAP_DELAY_MS);
 });
-map.on("dblclick", () => clearTimeout(tapTimer));
+map.on("dblclick", () => {
+  clearTimeout(tapTimer);
+  lineTapped = false;
+});
 
 // markers[i] always shows course.points[i]. render() moves and restyles them, and only adds or
 // removes markers when the number of points changes.
@@ -131,6 +183,14 @@ function addMarker(i, p, lk) {
   return m;
 }
 
+// ---------------------------------------------------------------- the link in the address bar
+
+// A course opened from a link keeps the link only until it is edited or replaced, so a reload
+// never brings back an older version.
+function clearHash() {
+  if (globalThis.location?.hash) history.replaceState(null, "", location.pathname + location.search);
+}
+
 // ---------------------------------------------------------------- editing
 
 // What undo restores: the points, and whether this was still the example.
@@ -147,6 +207,8 @@ function change(fn) {
     course.example = false;
     course.name = "My course";
   }
+  el.importNote.hidden = true;
+  clearHash();
   render();
 }
 
@@ -156,51 +218,84 @@ el.undo.addEventListener("click", () => {
   render();
 });
 
+el.reverse.addEventListener("click", () => {
+  if (course.points.length < 2) return;
+  change(reversed);
+  toast("Reversed. The finish is now the start.");
+});
+
 // Each request has a number; an answer to an older one, or one that came too late, is ignored.
-let locateRequest = 0;
-el.here.addEventListener("click", () => {
-  if (!navigator.geolocation) {
-    say("Location not available.", "bad");
-    return;
-  }
-  const forCourse = course;
-  const request = ++locateRequest;
-  const current = () => request === locateRequest;
-  const finish = () => {
-    clearTimeout(giveUp);
-    locateRequest++;
-    el.here.disabled = false;
+function positionAsker(button) {
+  let request = 0;
+  return (onFix) => {
+    if (!navigator.geolocation) {
+      toast("Location is not available in this browser.", "bad");
+      return;
+    }
+    const mine = ++request;
+    const current = () => mine === request;
+    let giveUp = null;
+    const finish = () => {
+      clearTimeout(giveUp);
+      request++;
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    };
+    giveUp = setTimeout(() => {
+      if (!current()) return;
+      finish();
+      toast("No position yet. Check that location is allowed for this page, then try again.", "bad");
+    }, LOCATE_GIVE_UP_MS);
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (!current()) return;
+        finish();
+        onFix(pos);
+      },
+      () => {
+        if (!current()) return;
+        finish();
+        toast("Location not available. Check that location is allowed for this page.", "bad");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+    );
   };
-  const giveUp = setTimeout(() => {
-    if (!current()) return;
-    finish();
-    say("No position yet. Check that location is allowed for this page, then try again.", "bad");
-  }, LOCATE_GIVE_UP_MS);
-  el.here.disabled = true;
-  say("Finding your position…");
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      if (!current()) return;
-      finish();
-      if (course !== forCourse) {
-        say("Position found, but you changed course, so it was not added.");
-        return;
-      }
-      const p = point(pos.coords.latitude, pos.coords.longitude);
-      change((pts) => [...pts, p]);
-      map.panTo([p.lat, p.lon]);
-      const added = `Added a point at your position (within ${Math.round(pos.coords.accuracy)} m).`;
-      // a warning about the course stays in view
-      if (el.status.dataset.warning) say(`${added} ${el.status.textContent}`, el.status.className.replace("note", "").trim());
-      else say(added, "good");
-    },
-    () => {
-      if (!current()) return;
-      finish();
-      say("Location not available. Check that location is allowed for this page.", "bad");
-    },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
-  );
+}
+
+const askForHere = positionAsker(el.here);
+el.here.addEventListener("click", () => {
+  const forCourse = course;
+  toast("Finding your position…", "info", LOCATE_GIVE_UP_MS);
+  askForHere((pos) => {
+    if (course !== forCourse) {
+      toast("Position found, but you changed course, so it was not added.", "info");
+      return;
+    }
+    const p = point(pos.coords.latitude, pos.coords.longitude);
+    change((pts) => [...pts, p]);
+    map.panTo([p.lat, p.lon]);
+    toast(`Added a point at your position (within ${Math.round(pos.coords.accuracy)} m).`);
+  });
+});
+
+// Locate me: moves the map to where you are, without adding a point.
+const askForMap = positionAsker(el.locate);
+el.locate.addEventListener("click", () => {
+  askForMap((pos) => {
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    const zoom = Math.max(map.getZoom(), 15);
+    if (reducedMotion()) map.setView(ll, zoom, { animate: false });
+    else map.flyTo(ll, zoom, { duration: 0.8 });
+    if (!meMarker) {
+      meMarker = L.marker(ll, {
+        icon: L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18] }),
+        interactive: false, keyboard: false, title: "Your position", zIndexOffset: -100,
+      }).addTo(map);
+    } else meMarker.setLatLng(ll);
+    el.locate.classList.add("found");
+  });
 });
 
 el.name.addEventListener("input", () => {
@@ -209,7 +304,19 @@ el.name.addEventListener("input", () => {
     course.example = false;
   }
   el.exampleNote.hidden = true;
+  clearHash();
 });
+
+// ---------------------------------------------------------------- units
+
+for (const u of ["km", "nm", "mi"]) {
+  const input = $(`unit-${u}`);
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    unit = u;
+    render();
+  });
+}
 
 // ---------------------------------------------------------------- drawing
 
@@ -219,11 +326,18 @@ function setText(node, text) {
 
 function legRow() {
   const tr = document.createElement("tr");
-  for (const cls of ["leg", "num", "num"]) {
-    const td = document.createElement("td");
-    td.className = cls;
-    tr.appendChild(td);
-  }
+  const leg = document.createElement("td");
+  leg.className = "leg";
+  const dist = document.createElement("td");
+  dist.className = "num dist";
+  const brg = document.createElement("td");
+  brg.className = "num brg";
+  const dial = document.createElement("span");
+  dial.className = "dial";
+  dial.setAttribute("aria-hidden", "true");
+  const deg = document.createElement("span");
+  brg.append(dial, deg);
+  tr.append(leg, dist, brg);
   return tr;
 }
 
@@ -235,8 +349,16 @@ function render() {
   if (el.name.value !== course.name) el.name.value = course.name;
   el.exampleNote.hidden = !course.example;
   el.undo.disabled = undoStack.length === 0;
+  el.reverse.disabled = pts.length < 2;
+  el.share.disabled = pts.length === 0;
+  el.empty.hidden = pts.length > 0;
+  el.readout.hidden = pts.length === 0;
+  el.legTable.hidden = ls.length === 0;
+  el.lineHint.hidden = ls.length === 0;
 
-  legLine.setLatLngs(ls.length ? [pts[ls[0].from], ...ls.map((l) => pts[l.to])].map((p) => [p.lat, p.lon]) : []);
+  const line = ls.length ? [pts[ls[0].from], ...ls.map((l) => pts[l.to])].map((p) => [p.lat, p.lon]) : [];
+  legLine.setLatLngs(line);
+  legHit.setLatLngs(line);
 
   let wpNo = 0;
   pts.forEach((p, i) => {
@@ -265,14 +387,19 @@ function render() {
 
   ls.forEach((l, k) => {
     const tr = el.legs.children[k] || el.legs.appendChild(legRow());
-    const [leg, km, deg] = tr.children;
+    const [leg, dist, brg] = tr.children;
+    const [dial, deg] = brg.children;
+    const b = Math.round(l.bearing) % 360;
     setText(leg, l.label);
-    setText(km, `${(l.metres / 1000).toFixed(2)} km`);
-    setText(deg, `${String(Math.round(l.bearing) % 360).padStart(3, "0")}°`);
+    setText(dist, formatDistance(l.metres, unit));
+    setText(deg, `${String(b).padStart(3, "0")}°`);
+    dial.style.setProperty("--b", `${b}deg`);
   });
   while (el.legs.children.length > ls.length) el.legs.lastElementChild.remove();
-  const km = ls.reduce((s, l) => s + l.metres, 0) / 1000;
-  setText(el.total, pts.length < 2 ? "" : `Total ${km.toFixed(2)} km · ${ls.length} ${ls.length === 1 ? "leg" : "legs"}`);
+  const metres = ls.reduce((s, l) => s + l.metres, 0);
+  setText(el.totalValue, toUnit(metres, unit).toFixed(2));
+  setText(el.totalUnit, unitLabel(unit));
+  setText(el.legCount, `${ls.length} ${ls.length === 1 ? "leg" : "legs"}`);
 
   el.smallNote.hidden = !rv.smallWatchThins;
   if (rv.smallWatchThins) {
@@ -282,45 +409,40 @@ function render() {
   const problem = rv.problem;
   el.copy.disabled = !!problem;
   el.manualWrap.hidden = true;
-  // A warning stays until it is fixed; other messages add to it rather than replace it.
-  el.status.dataset.warning = "1";
+  // A warning stays in the status line until it is fixed.
   if (pts.length === 0) say("Tap the map to add the start.");
   else if (pts.length === 1) say(problem);
   else if (problem) say(problem, "bad");
-  else {
-    delete el.status.dataset.warning;
-    say(`${rv.chars} characters, fits the watch setting.`);
-  }
+  else say(`${rv.chars.toLocaleString("en-US")} characters, fits the watch setting.`);
 }
 
 function open(c) {
   clearTimeout(tapTimer);
+  lineTapped = false;
   course = { ...c, points: c.points.map(snap) };
   undoStack = [];
+  el.importNote.hidden = true;
   render();
   fit();
 }
 
 function fit() {
-  if (course.points.length >= 2) map.fitBounds(L.latLngBounds(course.points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+  if (course.points.length >= 2) map.fitBounds(L.latLngBounds(course.points.map((p) => [p.lat, p.lon])), { padding: [40, 40] });
   else if (course.points.length === 1) map.setView([course.points[0].lat, course.points[0].lon], 14);
 }
 
-// ---------------------------------------------------------------- copy
+// ---------------------------------------------------------------- copy and share
 
-el.copy.addEventListener("click", async () => {
-  if (review(course.points).problem) return;
-  const text = toWatch(course.points);
-  const copied = () => {
-    el.manualWrap.hidden = true;
-    say("Copied. Now paste it in the Connect IQ app.", "good");
-  };
+// Puts text on the clipboard. Without the clipboard API (an http page, an old browser) or when it
+// is not allowed, selects the text on screen and tries the older copy command, and leaves it
+// there to copy by hand if that fails too. Resolves true when the text was copied.
+async function copyText(text, label) {
   try {
     await navigator.clipboard.writeText(text);
-    copied();
+    el.manualWrap.hidden = true;
+    return true;
   } catch {
-    // no clipboard API (an http page, an old browser) or not allowed: select the text and try
-    // the older copy command, and leave it on screen to copy by hand if that fails too
+    el.manualLabel.textContent = label;
     el.manual.value = text;
     el.manualWrap.hidden = false;
     el.manual.focus();
@@ -332,9 +454,165 @@ el.copy.addEventListener("click", async () => {
     } catch {
       ok = false;
     }
-    if (ok) copied();
-    else say("Your browser did not allow copying. Copy the text below.", "bad");
+    if (ok) el.manualWrap.hidden = true;
+    return ok;
   }
+}
+
+el.copy.addEventListener("click", async () => {
+  if (review(course.points).problem) return;
+  if (await copyText(toWatch(course.points), "Copy this text, then paste it in the Connect IQ app:")) {
+    toast("Copied. Now paste it in the Connect IQ app.");
+  } else {
+    toast("Your browser did not allow copying. Copy the text below.", "bad");
+  }
+});
+
+// A link that opens this course: the points travel in the hash, so nothing is stored.
+el.share.addEventListener("click", async () => {
+  if (!course.points.length) return;
+  const url = `${location.href.split("#")[0]}#${courseToHash(course)}`;
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: course.name, text: `${course.name}: a course for Angular Nav`, url });
+      return;
+    } catch (e) {
+      if (e?.name === "AbortError") return;   // closed the share sheet
+    }
+  }
+  if (await copyText(url, "Copy this link to share the course:")) {
+    toast("Link copied. Anyone who opens it gets this course.");
+  } else {
+    toast("Your browser did not allow copying. Copy the link below.", "bad");
+  }
+});
+
+// ---------------------------------------------------------------- place search
+
+let places = [];
+let placesFor = "";   // the query the shown places answer
+let active = -1;
+
+function showPop(show) {
+  el.searchPop.hidden = !show;
+  el.search.setAttribute("aria-expanded", show && places.length ? "true" : "false");
+}
+
+function setActive(i) {
+  const items = el.searchResults.children;
+  if (active >= 0 && items[active]) items[active].setAttribute("aria-selected", "false");
+  active = i;
+  if (i >= 0 && items[i]) {
+    items[i].setAttribute("aria-selected", "true");
+    el.search.setAttribute("aria-activedescendant", items[i].id);
+    items[i].scrollIntoView?.({ block: "nearest" });
+  } else {
+    el.search.removeAttribute("aria-activedescendant");
+  }
+}
+
+const SEARCH_MESSAGES = {
+  searching: "Searching…",
+  empty: "No places found. Try another name.",
+  offline: "No connection. Search needs the internet.",
+  error: "Search is not answering. Try again in a minute.",
+};
+
+function showPlaces({ status, query, results }) {
+  places = status === "results" ? results : [];
+  placesFor = status === "results" ? query : "";
+  setActive(-1);
+  el.searchResults.replaceChildren(...places.map((p, i) => {
+    const li = document.createElement("li");
+    li.id = `place-${i}`;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", "false");
+    const name = document.createElement("span");
+    name.className = "place-name";
+    name.textContent = p.name;
+    const detail = document.createElement("span");
+    detail.className = "place-detail";
+    detail.textContent = p.detail;
+    li.append(name, detail);
+    // pointerdown keeps the focus in the box until the choice is made
+    li.addEventListener("pointerdown", (e) => e.preventDefault?.());
+    li.addEventListener("click", () => choosePlace(i, true));
+    return li;
+  }));
+  const msg = status === "results" ? "" : SEARCH_MESSAGES[status] || "";
+  el.searchMsg.textContent = msg;
+  el.searchMsg.className = `search-msg ${status === "offline" || status === "error" ? "bad" : ""}`;
+  el.searchLive.textContent = status === "results" ? `${places.length} ${places.length === 1 ? "place" : "places"} found.` : msg;
+  showPop(status !== "idle");
+}
+
+const search = createSearch({ onState: showPlaces });
+
+function choosePlace(i, byPointer) {
+  const p = places[i];
+  if (!p) return;
+  const animate = !reducedMotion();
+  if (p.bounds) {
+    const b = L.latLngBounds(p.bounds);
+    if (animate) map.flyToBounds(b, { maxZoom: 15, padding: [24, 24], duration: 1 });
+    else map.fitBounds(b, { maxZoom: 15, padding: [24, 24], animate: false });
+  } else if (animate) map.flyTo([p.lat, p.lon], 14, { duration: 1 });
+  else map.setView([p.lat, p.lon], 14, { animate: false });
+  el.search.value = p.name;
+  search.cancel();
+  showPop(false);
+  el.searchLive.textContent = `Map moved to ${p.name}.`;
+  if (byPointer) el.search.blur?.();   // drop the phone keyboard so the map shows
+}
+
+el.search.addEventListener("input", () => {
+  el.searchClear.hidden = !el.search.value;
+  search.type(el.search.value);
+});
+el.search.addEventListener("focus", () => {
+  if (places.length) showPop(true);
+});
+el.search.addEventListener("keydown", (e) => {
+  const open = !el.searchPop.hidden && places.length > 0;
+  if (e.key === "ArrowDown" && places.length) {
+    e.preventDefault();
+    showPop(true);
+    setActive(open ? (active + 1) % places.length : 0);
+  } else if (e.key === "ArrowUp" && open) {
+    e.preventDefault();
+    setActive(active <= 0 ? places.length - 1 : active - 1);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (open && active >= 0) choosePlace(active, false);
+    else if (open && places.length && el.search.value.trim() === placesFor) choosePlace(0, false);
+    else search.submit(el.search.value);
+  } else if (e.key === "Escape") {
+    if (!el.searchPop.hidden) {
+      e.preventDefault();
+      showPop(false);
+    } else if (el.search.value) {
+      e.preventDefault();
+      clearSearch();
+    }
+  }
+});
+el.searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  search.submit(el.search.value);
+});
+el.searchForm.addEventListener("focusout", (e) => {
+  if (!el.searchForm.contains?.(e.relatedTarget)) showPop(false);
+});
+
+function clearSearch() {
+  el.search.value = "";
+  el.searchClear.hidden = true;
+  search.cancel();
+  showPlaces({ status: "idle", results: [] });
+}
+el.searchClear.addEventListener("click", () => {
+  clearSearch();
+  el.search.focus();
 });
 
 // ---------------------------------------------------------------- course menu
@@ -344,7 +622,8 @@ let clearTimer = null;
 function resetClear() {
   clearTimeout(clearTimer);
   clearArmed = false;
-  el.newCourse.textContent = "New course";
+  el.newLabel.textContent = "New course";
+  el.newCourse.classList.remove("armed");
 }
 
 $("open-courses").addEventListener("click", () => {
@@ -357,45 +636,67 @@ $("close").addEventListener("click", () => el.dialog.close());
 el.newCourse.addEventListener("click", () => {
   if (course.points.length && !course.example && !clearArmed) {
     clearArmed = true;
-    el.newCourse.textContent = "Tap again to clear this course";
+    el.newLabel.textContent = "Tap again to clear this course";
+    el.newCourse.classList.add("armed");
     clearTimer = setTimeout(resetClear, 4000);
     return;
   }
   resetClear();
   const today = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  clearHash();
   open({ name: `Course ${today}`, points: [] });
   el.dialog.close();
 });
 
 $("import").addEventListener("click", () => el.file.click());
+$("import-empty").addEventListener("click", () => el.file.click());
 el.file.addEventListener("change", async () => {
   const f = el.file.files[0];
   el.file.value = "";
   if (!f) return;
   el.dialog.close();
   if (f.size > MAX_FILE_BYTES) {
-    say(`That file is too big (${Math.round(f.size / 1048576)} MB). The page reads GPX files up to ${MAX_FILE_BYTES / 1048576} MB.`, "bad");
+    toast(`That file is too big (${Math.round(f.size / 1048576)} MB). The page reads GPX files up to ${MAX_FILE_BYTES / 1048576} MB.`, "bad");
     return;
   }
-  say("Reading the file…");
+  toast("Reading the file…", "info", TOAST_LONG_MS);
   // a recorded track is cut down to its corners; route points and waypoints all count
   let gpx;
   try {
     gpx = importGpx(new Uint8Array(await f.arrayBuffer()));
   } catch {
-    say("Could not read that file.", "bad");
+    toast("Could not read that file. Choose a GPX file.", "bad");
     return;
   }
   if (gpx.points.length < 2) {
-    say("No course points found in that file.", "bad");
+    toast("No course points found in that file.", "bad");
     return;
   }
+  clearHash();
   open({ name: f.name.replace(/\.gpx$/i, "").trim() || "Imported course", points: gpx.points });
-  if (gpx.thinned && !el.status.dataset.warning) {
-    say(`That file has more points than the watch can take, so the course keeps the ${gpx.points.length} the watch would use.`);
+  toast(`Opened ${gpx.points.length} points from the file.`);
+  if (gpx.thinned) {
+    el.importNoteText.textContent = `That file has more points than the watch can take, so the course keeps the ${gpx.points.length} the watch would use.`;
+    el.importNote.hidden = false;
   }
 });
 
 // ---------------------------------------------------------------- start
 
-open(EXAMPLE);
+// A share link opens its course; a broken one says so and opens the example.
+function openFromLink() {
+  const found = courseFromHash(globalThis.location?.hash);
+  if (!found) return false;
+  if (found.error) {
+    clearHash();
+    if (!course) open(EXAMPLE);
+    toast(found.error, "bad");
+    return true;
+  }
+  open(found.course);
+  toast(`Opened ${found.course.name} from a link.`);
+  return true;
+}
+
+globalThis.addEventListener?.("hashchange", openFromLink);
+if (!openFromLink()) open(EXAMPLE);

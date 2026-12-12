@@ -17,172 +17,457 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-/* Layout: one screen. Header, chart-like map on top, a scrolling panel of legs and the copy step
-   below. Colours borrow the watch field: orange for waypoints, deep-water navy for legs. */
+/* One screen, made for a phone held in one hand outdoors. Header with the course name, the map,
+   then a panel: the course length read out like the watch, the editing tools, the legs, and the
+   copy step pinned at the bottom. On a wide screen the panel sits beside the map.
+   Colours borrow the watch field: target orange for waypoints and the main action, deep-water navy
+   for legs and chrome. */
 :root {
-  --ink: #0f2a3d;        /* deep water navy: text, legs */
-  --paper: #f6f8f9;      /* page ground, slightly cool */
+  --ink: #0f2a3d;          /* deep-water navy: text, legs */
+  --ink-2: #2b4a5f;
+  --paper: #edf2f5;        /* page ground, cool */
   --card: #ffffff;
-  --line: #d3dce2;       /* hairlines */
-  --muted: #557080;      /* secondary text */
-  --wp: #f59a00;         /* the watch's target orange, a touch deeper for white ground */
-  --wp-ink: #3a2400;
-  --dropped: #8a9aa5;    /* skipped-point grey */
-  --bar: #0f2a3d;        /* header: deep water in both themes */
-  --bar-ink: #f6f8f9;
+  --sunk: #f3f6f8;         /* insets: segmented control, table header */
+  --line: #d3dce2;
+  --line-2: #b6c5cf;
+  --muted: #4f6979;        /* 5.6:1 on white */
+  --wp: #f59a00;           /* the watch's target orange */
+  --wp-ink: #2a1a00;
+  --wp-soft: #fff1d6;
+  --dropped: #8a9aa5;
+  --bar: #0f2a3d;
+  --bar-ink: #f4f8fa;
+  --bar-muted: #9fb6c5;
   --ok: #1d7a46;
   --warn: #b3261e;
+  --warn-soft: #fdeceb;
+  --toast: #0f2a3d;
+  --toast-ink: #f4f8fa;
+  --sea: #aad3df;
+  --shadow: 0 1px 2px rgba(15, 42, 61, .12), 0 4px 14px rgba(15, 42, 61, .14);
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* type scale (1.25): 13 / 14 / 16 / 20 / 25 / 31 / 44 */
+  --t-xs: .8125rem; --t-sm: .875rem; --t-md: 1rem; --t-lg: 1.25rem; --t-xl: 1.5625rem; --t-2xl: 1.9375rem; --t-3xl: 2.75rem;
+  /* spacing (4 px grid) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px;
+  --gutter: 16px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
-    --wp: #ffaa00; --wp-ink: #2a1a00; --dropped: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
-    --bar: #06131d; --bar-ink: #e6eef3;
+    --ink: #e6eef3; --ink-2: #c3d3dd; --paper: #08131c; --card: #10202c; --sunk: #0b1822; --line: #22384a; --line-2: #34506a;
+    --muted: #9db2c0; --wp: #ffaa00; --wp-ink: #2a1a00; --wp-soft: #3a2a08; --dropped: #7d909d;
+    --bar: #06131d; --bar-ink: #e6eef3; --bar-muted: #8ea6b6; --ok: #5fcf8f; --warn: #ff8a80; --warn-soft: #3a1714;
+    --toast: #e6eef3; --toast-ink: #0b1620; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .45);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --ink: #e6eef3; --paper: #0b1620; --card: #12212d; --line: #22384a; --muted: #93a9b8;
-  --wp: #ffaa00; --wp-ink: #2a1a00; --dropped: #7d909d; --ok: #5fcf8f; --warn: #ff8a80;
-  --bar: #06131d; --bar-ink: #e6eef3;
+  --ink: #e6eef3; --ink-2: #c3d3dd; --paper: #08131c; --card: #10202c; --sunk: #0b1822; --line: #22384a; --line-2: #34506a;
+  --muted: #9db2c0; --wp: #ffaa00; --wp-ink: #2a1a00; --wp-soft: #3a2a08; --dropped: #7d909d;
+  --bar: #06131d; --bar-ink: #e6eef3; --bar-muted: #8ea6b6; --ok: #5fcf8f; --warn: #ff8a80; --warn-soft: #3a1714;
+  --toast: #e6eef3; --toast-ink: #0b1620; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .45);
   color-scheme: dark;
 }
+
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  background: var(--paper); color: var(--ink); font: 16px/1.4 var(--body);
-  display: flex; flex-direction: column;
-  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--paper); color: var(--ink); font: var(--t-md)/1.45 var(--body);
+  display: flex; flex-direction: column; overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+button:disabled { cursor: default; }
 :focus-visible { outline: 3px solid var(--wp); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
 
+/* ---------------------------------------------------------------- header */
 header {
-  display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+  display: flex; align-items: center; gap: var(--s2);
+  padding: calc(env(safe-area-inset-top, 0px) + var(--s2)) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--s2) max(var(--gutter), env(safe-area-inset-left, 0px));
   background: var(--bar); color: var(--bar-ink);
 }
+.mark { width: 26px; height: 26px; flex: none; }
+.name-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s1); border-bottom: 2px solid transparent; }
+.name-wrap:focus-within { border-bottom-color: var(--wp); }
+.name-wrap .ic { width: 16px; height: 16px; color: var(--bar-muted); }
 #name {
-  flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 2px solid transparent;
-  font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink); padding: 4px 0;
+  flex: 1; min-width: 0; background: transparent; border: 0; padding: var(--s1) 0;
+  font: 700 var(--t-xl)/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink); text-overflow: ellipsis;
 }
-#name:focus { outline: none; border-bottom-color: var(--wp); }
+#name:focus { outline: none; }
 .hbtn {
-  background: transparent; color: var(--bar-ink); border: 2px solid currentColor; border-radius: 8px;
-  padding: 6px 12px; font-weight: 700; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--s3);
+  background: transparent; color: var(--bar-ink); border: 1.5px solid color-mix(in srgb, var(--bar-ink) 45%, transparent);
+  border-radius: 999px; font-weight: 700; font-size: var(--t-sm); white-space: nowrap;
 }
+.hbtn:hover { border-color: var(--bar-ink); }
+.hbtn .ic { width: 18px; height: 18px; }
 
-#map { flex: 1 1 55%; min-height: 240px; background: #aad3df; }
-.leaflet-container { font-family: var(--body); }
+/* ---------------------------------------------------------------- stage: map + panel */
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.mapwrap { position: relative; flex: 1 1 52%; min-height: 200px; }
+#map { position: absolute; inset: 0; background: var(--sea); }
+.leaflet-container { font-family: var(--body); font-size: var(--t-xs); }
+.leaflet-container .leaflet-control-attribution { font-size: 11px; background: color-mix(in srgb, var(--card) 85%, transparent); color: var(--muted); }
+.leaflet-control-attribution a { color: var(--ink-2); }
+.leaflet-bottom.leaflet-right { padding-right: env(safe-area-inset-right, 0px); }
+.leaflet-touch .leaflet-bar, .leaflet-bar {
+  border: 0; border-radius: var(--r-md); box-shadow: var(--shadow); overflow: hidden; background: var(--card);
+}
+.leaflet-touch .leaflet-bar a, .leaflet-bar a, .leaflet-bar button {
+  width: 44px; height: 44px; line-height: 44px; display: grid; place-items: center;
+  background: var(--card); color: var(--ink); border: 0; border-bottom: 1px solid var(--line);
+  font: 700 22px/1 var(--body); padding: 0; margin: 0; border-radius: 0; text-decoration: none;
+}
+.leaflet-bar a:last-child, .leaflet-bar button:last-child { border-bottom: 0; }
+.leaflet-bar a:hover, .leaflet-bar button:hover { background: var(--sunk); color: var(--ink); }
+.leaflet-bar a.leaflet-disabled { background: var(--card); color: var(--line-2); }
+.leaflet-touch .leaflet-control-zoom-in, .leaflet-touch .leaflet-control-zoom-out { font-size: 22px; }
+.leaflet-control-locate { margin-top: var(--s2) !important; }
+#locate[aria-busy="true"] .ic { animation: spin 1.1s linear infinite; color: var(--wp); }
+#locate.found { color: #2a7de1; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.leaflet-popup-content-wrapper { border-radius: var(--r-md); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.leaflet-popup-tip { background: var(--card); }
+.leaflet-popup-content { margin: var(--s2); }
+.leg-hit { cursor: copy; }
 
+/* search, floating over the top of the map */
+.search {
+  position: absolute; z-index: 1100; top: var(--s3); left: max(var(--s3), env(safe-area-inset-left, 0px)); right: max(var(--s3), env(safe-area-inset-right, 0px));
+  max-width: 460px; background: var(--card); color: var(--ink); border-radius: var(--r-md); box-shadow: var(--shadow);
+}
+.search-row { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s3); min-height: 48px; }
+.search-row > .ic { color: var(--muted); width: 20px; height: 20px; }
+#search {
+  flex: 1; min-width: 0; border: 0; background: transparent; padding: var(--s3) 0; font-size: var(--t-md);
+  -webkit-appearance: none; appearance: none;
+}
+#search::-webkit-search-cancel-button { display: none; }
+#search::placeholder { color: var(--muted); }
+#search:focus { outline: none; }
+.search:focus-within { outline: 3px solid var(--wp); outline-offset: 0; }
+.iconbtn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; border-radius: var(--r-sm); color: var(--muted); }
+.iconbtn:hover { color: var(--ink); background: var(--sunk); }
+.search-pop { border-top: 1px solid var(--line); max-height: min(46dvh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+#search-results { list-style: none; margin: 0; padding: var(--s1) 0; }
+#search-results:empty { display: none; }
+#search-results li {
+  padding: var(--s2) var(--s3); cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  border-left: 3px solid transparent; min-height: 48px; justify-content: center;
+}
+#search-results li[aria-selected="true"], #search-results li:hover { background: var(--sunk); border-left-color: var(--wp); }
+.place-name { font-weight: 700; overflow-wrap: anywhere; }
+.place-detail { font-size: var(--t-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-msg { margin: 0; padding: var(--s3); font-size: var(--t-sm); color: var(--muted); }
+.search-msg:empty { display: none; }
+.search-msg.bad { color: var(--warn); }
+.credit { margin: 0; padding: var(--s1) var(--s3) var(--s2); font-size: 11px; color: var(--muted); text-align: right; }
+.credit a { color: inherit; }
+
+/* ---------------------------------------------------------------- panel */
 #panel {
-  flex: 1 1 45%; overflow-y: auto; background: var(--card); border-top: 1px solid var(--line);
-  padding: 12px 16px 0;
-  display: flex; flex-direction: column; gap: 12px;
+  flex: 1 1 48%; min-height: 0; display: flex; flex-direction: column; position: relative;
+  background: var(--card); border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 18px rgba(15, 42, 61, .10);
 }
-/* The copy step stays pinned to the bottom of the panel, however long the leg table gets. */
-.copybar {
-  position: sticky; bottom: 0; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: var(--card); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
+.scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--s3) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--s4) max(var(--gutter), env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; gap: var(--s3);
 }
-.row { display: flex; gap: 8px; flex-wrap: wrap; }
-.btn {
-  flex: 1 1 auto; border: 2px solid var(--ink); background: var(--card); border-radius: 10px;
-  padding: 10px 12px; font-weight: 700; min-height: 48px;
-}
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--wp); border-color: var(--wp); color: var(--wp-ink); font-size: 1.1rem; }
-.note { margin: 0; color: var(--muted); font-size: .9rem; }
-.note.example { color: var(--ink); background: color-mix(in srgb, var(--wp) 18%, var(--card)); padding: 8px 10px; border-radius: 8px; }
-#status { min-height: 1.2em; }
-#status.bad, .bad { color: var(--warn); }
-#status.good { color: var(--ok); }
 
+/* the readout: course length, set like the watch's numbers */
+.readout { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.total { display: flex; align-items: baseline; gap: 6px; margin-right: auto; min-width: 0; }
+.total .big { font: 700 var(--t-3xl)/.9 var(--display); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.total .unit { font: 700 var(--t-lg)/1 var(--display); color: var(--muted); }
+.total .legs { font-size: var(--t-sm); color: var(--muted); margin-left: var(--s2); white-space: nowrap; }
+.units { display: inline-flex; padding: 3px; border: 0; margin: 0; background: var(--sunk); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
+.units legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.units label { position: relative; }
+.units input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.units span {
+  display: grid; place-items: center; min-width: 46px; min-height: 36px; padding: 0 var(--s2); border-radius: 999px;
+  font: 700 var(--t-md)/1 var(--display); letter-spacing: .03em; color: var(--muted);
+}
+.units input:checked + span { background: var(--ink); color: var(--card); }
+.units input:focus-visible + span { outline: 3px solid var(--wp); outline-offset: 1px; }
+
+/* tools: four equal buttons, icon over label */
+.tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.tool {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 60px; padding: var(--s2) var(--s1); border: 1.5px solid var(--line-2); border-radius: var(--r-md);
+  background: var(--card); font-size: var(--t-xs); font-weight: 700; line-height: 1.15; text-align: center;
+}
+.tool:hover:not(:disabled) { border-color: var(--ink); }
+.tool:active:not(:disabled) { background: var(--sunk); }
+.tool:disabled { color: var(--line-2); border-color: var(--line); }
+
+.note { margin: 0; color: var(--muted); font-size: var(--t-sm); }
+.callout {
+  margin: 0; display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm); font-size: var(--t-sm); background: var(--wp-soft); color: var(--ink);
+  border-left: 4px solid var(--wp);
+}
+.callout .ic { width: 18px; height: 18px; margin-top: 1px; }
+.callout.info { background: var(--sunk); border-left-color: var(--ink-2); }
+.linkbtn { border: 0; background: none; padding: 0; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+
+/* empty state for a course with no points */
+.empty { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3) 0; }
+.empty svg { width: 48px; height: 48px; flex: none; }
+.empty h2 { margin: 0 0 var(--s1); font: 700 var(--t-xl)/1.1 var(--display); }
+.empty p { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--t-sm); }
+
+/* legs */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
-th { font: 600 .8rem/1 var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-td.num, th.num { text-align: right; }
-td.leg { font: 700 1.15rem/1 var(--display); letter-spacing: .02em; }
-#total { font: 700 1.25rem/1.2 var(--display); letter-spacing: .02em; margin: 0; }
+caption { text-align: left; font-weight: 700; font-size: var(--t-sm); padding-bottom: var(--s1); }
+th { text-align: left; font-size: var(--t-xs); font-weight: 400; color: var(--muted); padding: 0 var(--s1) var(--s1); border-bottom: 1.5px solid var(--line-2); }
+td { padding: 9px var(--s1); border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th.num, td.num { text-align: right; white-space: nowrap; }
+td.leg { font: 700 var(--t-lg)/1 var(--display); letter-spacing: .02em; white-space: nowrap; }
+td.dist { font-weight: 700; }
+td.brg { color: var(--ink-2); }
+.dial {
+  display: inline-block; vertical-align: -4px; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line-2); position: relative; transform: rotate(var(--b, 0deg));
+}
+.dial::after { content: ""; position: absolute; left: 8px; top: 2px; width: 2px; height: 8px; border-radius: 1px; background: var(--wp); }
+.dial::before { content: ""; position: absolute; left: 7px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--ink); }
 
-#manual { width: 100%; min-height: 84px; font: .85rem/1.3 ui-monospace, Menlo, monospace; border: 2px solid var(--ink); border-radius: 8px; padding: 8px; background: var(--paper); color: var(--ink); }
-details summary { font-weight: 700; cursor: pointer; }
-ol { margin: 8px 0 0; padding-left: 1.4em; }
-ol li { margin: 4px 0; }
+details { border-top: 1px solid var(--line); padding-top: var(--s3); }
+details summary { font-weight: 700; cursor: pointer; min-height: 32px; }
+ol { margin: var(--s2) 0 0; padding-left: 1.4em; }
+ol li { margin: var(--s1) 0; }
 
-/* Map markers: S and F chips, numbered waypoint bullseyes like the watch's target icon, grey dots for skipped points. */
+#manual { width: 100%; min-height: 84px; font: .85rem/1.3 ui-monospace, Menlo, monospace; border: 1.5px solid var(--line-2); border-radius: var(--r-sm); padding: var(--s2); background: var(--sunk); color: var(--ink); }
+
+/* the copy step: outside the scrolling area, so it is always on screen */
+.copybar {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: var(--s2);
+  padding: var(--s2) max(var(--gutter), env(safe-area-inset-right, 0px)) calc(var(--s3) + env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px));
+  background: var(--card); border-top: 1px solid var(--line);
+}
+#status { min-height: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
+#status.bad { color: var(--warn); font-weight: 700; }
+#status.bad::before { content: "!"; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--warn); color: var(--card); font-size: 12px; }
+#status.good { color: var(--ok); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 48px; padding: var(--s2) var(--s4); border-radius: var(--r-md);
+  border: 1.5px solid var(--line-2); background: var(--card); font-weight: 700;
+}
+.btn:hover:not(:disabled) { border-color: var(--ink); }
+.btn:disabled { opacity: .5; }
+.btn.primary {
+  width: 100%; min-height: 56px; background: var(--wp); border-color: var(--wp); color: var(--wp-ink);
+  font: 700 var(--t-xl)/1 var(--display); letter-spacing: .02em;
+}
+.btn.primary:hover:not(:disabled) { border-color: var(--wp-ink); }
+.btn.primary:active:not(:disabled) { transform: translateY(1px); }
+.btn.primary:disabled { background: var(--sunk); border-color: var(--line); color: var(--muted); opacity: 1; }
+.btn.danger { color: var(--warn); border-color: var(--warn); }
+
+/* toasts: brief confirmations above the copy step */
+#toast {
+  position: absolute; left: var(--gutter); right: var(--gutter); bottom: calc(100% + var(--s2)); z-index: 1200;
+  display: flex; justify-content: center; pointer-events: none;
+}
+#toast:empty { display: none; }
+.toast {
+  max-width: 420px; display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s2) var(--s3);
+  border-radius: var(--r-md); background: var(--toast); color: var(--toast-ink); box-shadow: var(--shadow);
+  font-size: var(--t-sm); font-weight: 700; animation: rise .18s ease-out;
+}
+.toast .ic { width: 18px; height: 18px; color: var(--wp); margin-top: 1px; }
+.toast.bad { background: var(--warn); color: #fff; }
+.toast.bad .ic { color: #fff; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------------------------------------------------------------- map markers */
+/* S and F chips, numbered waypoint bullseyes like the watch's target icon, grey dots for skipped points */
 .mk { display: grid; place-items: center; font: 700 15px/1 var(--display); border-radius: 50%; }
-.mk.wp { width: 30px; height: 30px; background: var(--wp); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff; }
-.mk.end { width: 30px; height: 30px; background: #0f2a3d; color: #fff; border: 3px solid #fff; border-radius: 6px; }
+.mk.wp { width: 30px; height: 30px; background: var(--wp); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, .3); }
+.mk.end { width: 30px; height: 30px; background: #0f2a3d; color: #fff; border: 3px solid #fff; border-radius: 7px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
 .mk.dropped { width: 14px; height: 14px; background: #8a9aa5; border: 2px solid #fff; }
-.popbtn { border: 2px solid #b3261e; color: #b3261e; background: #fff; border-radius: 8px; padding: 8px 12px; font-weight: 700; }
+.me { width: 18px; height: 18px; border-radius: 50%; background: #2a7de1; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25), 0 1px 4px rgba(0, 0, 0, .3); }
+.popbtn { border: 1.5px solid var(--warn); color: var(--warn); background: var(--card); border-radius: var(--r-sm); padding: var(--s2) var(--s3); font-weight: 700; min-height: 44px; }
 
+/* ---------------------------------------------------------------- dialog */
 dialog {
-  border: 0; border-radius: 14px; padding: 0; width: min(92vw, 420px); max-height: 85dvh;
-  background: var(--card); color: var(--ink);
+  border: 0; border-radius: var(--r-lg); padding: 0; width: min(calc(100vw - 32px), 420px); max-height: 85dvh;
+  background: var(--card); color: var(--ink); box-shadow: var(--shadow);
 }
 dialog::backdrop { background: rgba(5, 15, 25, .55); }
-.dlg { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-.dlg h2 { margin: 0; font: 700 1.6rem/1 var(--display); }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.dlg { padding: var(--s5) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.dlg h2 { margin: 0; font: 700 var(--t-2xl)/1 var(--display); }
+.menu { display: flex; flex-direction: column; gap: var(--s2); }
+.menu .btn { justify-content: flex-start; width: 100%; }
+.menu .btn small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t-xs); }
+.menu .btn span { text-align: left; }
+.menu .btn.armed { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.dlg .done { align-self: flex-end; }
+
+/* ---------------------------------------------------------------- wide screens: panel beside the map */
+@media (min-width: 880px) {
+  .stage { flex-direction: row; }
+  .mapwrap { flex: 1 1 auto; }
+  #panel { flex: 0 0 400px; border-top: 0; border-left: 1px solid var(--line); box-shadow: -6px 0 18px rgba(15, 42, 61, .08); }
+  .scroll { padding: var(--s4) var(--s5); gap: var(--s4); }
+  .copybar { padding: var(--s3) var(--s5) var(--s4); }
+  .search { top: var(--s4); left: var(--s4); }
+}
+@media (max-width: 379px) {
+  :root { --gutter: 12px; }
+  .total .big { font-size: 2.4rem; }
+  .units span { min-width: 40px; }
+  .hbtn .label { display: none; }
+  .hbtn { padding: 0 10px; }
+}
+@media (max-height: 560px) and (max-width: 879px) {
+  .mapwrap { flex-basis: 44%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-reverse" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.5s-7-6.1-7-11.5a7 7 0 0 1 14 0c0 5.4-7 11.5-7 11.5z"/><path d="M12 7v6M9 10h6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></symbol>
+</svg>
+
 <header>
-  <input id="name" aria-label="Course name" autocomplete="off">
-  <button class="hbtn" id="open-courses" type="button">Course</button>
+  <svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="#f59a00" stroke="#f4f8fa" stroke-width="2"/><circle cx="13" cy="13" r="6" fill="none" stroke="#0f2a3d" stroke-width="2.5"/><circle cx="13" cy="13" r="2" fill="#0f2a3d"/></svg>
+  <label class="name-wrap">
+    <span class="sr">Course name</span>
+    <input id="name" autocomplete="off" enterkeyhint="done" maxlength="60">
+    <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
+  </label>
+  <button class="hbtn" id="open-courses" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg><span class="label">Course</span><span class="sr"> menu</span></button>
 </header>
 
-<div id="map" role="region" aria-label="Map. Tap to add the next point."></div>
+<main class="stage">
+  <div class="mapwrap">
+    <div id="map" role="region" aria-label="Map. Tap to add the next point. Tap the course line to add a point on it."></div>
 
-<section id="panel">
-  <p class="note example" id="example-note" hidden>This is an example course. Change it, or open Courses to start your own.</p>
-  <div class="row">
-    <button class="btn" id="here" type="button">+ Add at my position</button>
-    <button class="btn" id="undo" type="button">Undo</button>
-  </div>
-  <p class="note" id="hint">Tap the map to add the next waypoint. Drag a point to move it. Tap a point to delete it.</p>
-  <table>
-    <thead><tr><th>Leg</th><th class="num">Distance</th><th class="num">Bearing</th></tr></thead>
-    <tbody id="legs"></tbody>
-  </table>
-  <p id="total"></p>
-  <p class="note" id="small-note" hidden></p>
-  <div id="manual-wrap" hidden>
-    <p class="note">Copy this text, then paste it in the Connect IQ app:</p>
-    <textarea id="manual" readonly></textarea>
-  </div>
-  <details open>
-    <summary>Paste it in the Connect IQ app</summary>
-    <ol>
-      <li>Open the Connect IQ app.</li>
-      <li>Open your watch's apps (My Device), then Angular Nav, then Settings.</li>
-      <li>Tap Course, paste, and save.</li>
-      <li>Sync the watch. The field loads the new course.</li>
-    </ol>
-  </details>
-  <p class="note">Every point is a waypoint. The watch steers from each one to the next, and its rhumb line is the leg you are on. A grey dot is under 10 m from the point before it, so the watch skips it.</p>
-  <div class="copybar">
-    <button class="btn primary" id="copy" type="button">Copy for watch</button>
-    <p class="note" id="status" role="status" aria-live="polite"></p>
-  </div>
-</section>
+    <form id="search-form" class="search" role="search" autocomplete="off">
+      <div class="search-row">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search for a place" aria-label="Search for a place"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results"
+          enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="iconbtn" id="search-clear" type="button" aria-label="Clear search" hidden><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="search-pop" id="search-pop" hidden>
+        <ul id="search-results" role="listbox" aria-label="Places"></ul>
+        <p class="search-msg" id="search-msg"></p>
+        <p class="credit" id="search-credit">Search © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
+      </div>
+      <p class="sr" id="search-live" aria-live="polite"></p>
+    </form>
 
-<dialog id="courses">
+    <button id="locate" type="button" title="Show my position" aria-label="Show my position on the map"><svg class="ic" aria-hidden="true"><use href="#i-locate"/></svg></button>
+  </div>
+
+  <section id="panel" aria-label="Course">
+    <div class="scroll" id="scroll">
+      <div class="readout" id="readout">
+        <p class="total" id="total" aria-live="off"><span class="big" id="total-value">0.00</span><span class="unit" id="total-unit">km</span><span class="legs" id="leg-count"></span></p>
+        <fieldset class="units" id="units">
+          <legend>Distance units</legend>
+          <label><input type="radio" name="unit" id="unit-km" value="km" checked><span title="Kilometres">km</span></label>
+          <label><input type="radio" name="unit" id="unit-nm" value="nm"><span title="Nautical miles">NM</span></label>
+          <label><input type="radio" name="unit" id="unit-mi" value="mi"><span title="Miles">mi</span></label>
+        </fieldset>
+      </div>
+
+      <div class="tools">
+        <button class="tool" id="undo" type="button"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>Undo</button>
+        <button class="tool" id="reverse" type="button"><svg class="ic" aria-hidden="true"><use href="#i-reverse"/></svg>Reverse</button>
+        <button class="tool" id="here" type="button" aria-label="Add a point at my position"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Add my position</button>
+        <button class="tool" id="share" type="button"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Share link</button>
+      </div>
+
+      <div class="empty" id="empty" hidden>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="var(--line-2)" stroke-width="2" stroke-dasharray="4 5"/><circle cx="24" cy="24" r="12" fill="var(--wp)" stroke="var(--ink)" stroke-width="3"/><circle cx="24" cy="24" r="3.5" fill="var(--ink)"/></svg>
+        <div>
+          <h2>Tap the map to set the start</h2>
+          <p>Then tap each waypoint in order, ending at the finish. Search to move the map, or open a GPX file.</p>
+          <button class="btn" id="import-empty" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Open GPX file</button>
+        </div>
+      </div>
+
+      <p class="callout" id="example-note" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>This is an example course. Edit it, or start your own from Course.</span></p>
+      <p class="callout" id="import-note" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span id="import-note-text"></span></p>
+      <p class="callout" id="small-note" hidden></p>
+
+      <table id="leg-table">
+        <caption class="sr">Legs</caption>
+        <thead><tr><th scope="col">Leg</th><th scope="col" class="num">Distance</th><th scope="col" class="num">Bearing</th></tr></thead>
+        <tbody id="legs"></tbody>
+      </table>
+      <p class="note" id="line-hint">Tap the course line to add a point on it. Drag a point to move it; tap it to delete it.</p>
+
+      <div id="manual-wrap" hidden>
+        <p class="note" id="manual-label">Copy this text, then paste it in the Connect IQ app:</p>
+        <textarea id="manual" readonly aria-labelledby="manual-label"></textarea>
+      </div>
+
+      <details>
+        <summary>Paste it in the Connect IQ app</summary>
+        <ol>
+          <li>Open the Connect IQ app.</li>
+          <li>Open your watch's apps (My Device), then Angular Nav, then Settings.</li>
+          <li>Tap Course, paste, and save.</li>
+          <li>Sync the watch. The field loads the new course.</li>
+        </ol>
+      </details>
+      <p class="note">Every point is a waypoint. The watch steers from each one to the next, and its rhumb line is the leg you are on. A grey dot is under 10 m from the point before it, so the watch skips it.</p>
+    </div>
+
+    <div class="copybar">
+      <div id="toast" role="status" aria-live="polite"></div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <button class="btn primary" id="copy" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy for watch</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="courses" aria-labelledby="courses-title">
   <div class="dlg">
-    <h2>Course</h2>
-    <p class="note">Courses are not saved. Copy a course for the watch before you leave this page.</p>
-    <div class="row">
-      <button class="btn" id="new" type="button">New course</button>
-      <button class="btn" id="import" type="button">Open GPX file</button>
+    <h2 id="courses-title">Course</h2>
+    <p class="note">Courses are not saved. Copy a course for the watch, or share its link, before you leave this page.</p>
+    <div class="menu">
+      <button class="btn" id="new" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span id="new-label">New course</span></button>
+      <button class="btn" id="import" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg><span>Open GPX file<small>A route, waypoints or a recorded track</small></span></button>
     </div>
     <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>
-    <div class="row">
-      <button class="btn" id="close" type="button">Done</button>
-    </div>
+    <button class="btn done" id="close" type="button">Done</button>
   </div>
 </dialog>
 
