@@ -39,6 +39,7 @@ async (page) => {
   // GPX import, then New course needs a second tap to clear it
   await load([[21.285, -157.84], [21.2851, -157.8225], [21.285, -157.805]]);
   R.importAllWaypoints = (await page.$$eval('.mk.wp', m => m.length)) === 1 && (await legs()) === 2;
+  R.markerNames = (await page.$$eval('.leaflet-marker-icon', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Finish';
   await page.click('#open-courses'); await page.click('#new');
   R.newNeedsSecondTap = (await page.textContent('#new')).includes('Tap again') && (await legs()) === 2;
   await page.click('#new'); await page.waitForTimeout(200);
@@ -49,6 +50,12 @@ async (page) => {
   R.tooClose = (await page.isDisabled('#copy')) && (await page.textContent('#status')).includes('too close together');
   await load(Array.from({ length: 900 }, (_, i) => [21.3 + (i % 2) * 0.0005, -157.9 + i * 0.0003]));
   R.tooLong = (await page.isDisabled('#copy')) && (await page.textContent('#status')).includes('Too long');
+
+  // over 150 waypoints: a note for small-memory watches; over 1,000 points: cut to the watch's waypoints
+  await load(Array.from({ length: 200 }, (_, i) => [21.3, -157.8 + i * 0.0003]));
+  R.smallNote = (await page.isVisible('#small-note')) && !(await page.isDisabled('#copy'));
+  await load(Array.from({ length: 5000 }, (_, i) => [21.3 + (i % 2) * 0.0005, -157.9 + i * 0.0003]));
+  R.thinned = (await page.textContent('#status')).includes('more points than the watch') && (await page.$$eval('.mk', m => m.length)) <= 501;
 
   // double-tap zooms without adding points; copy button stays on screen
   await load([[21.285, -157.84], [21.285, -157.805]]);
