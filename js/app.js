@@ -253,8 +253,11 @@ function render() {
     if (ll.lat !== p.lat || ll.lng !== p.lon) m.setLatLng([p.lat, p.lon]);
     if (m.key !== lk.key) {
       m.key = lk.key;
-      m.options.title = lk.title;   // applied when setIcon remakes the element
+      m.options.title = lk.title;
       m.setIcon(lk.icon);
+      // Leaflet reuses a div icon's element and only names new ones, so rename it here
+      const elm = m.getElement();
+      if (elm) elm.title = lk.title;
       m.setZIndexOffset(lk.zIndexOffset);
     }
   });
