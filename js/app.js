@@ -214,7 +214,7 @@ function queueSave() {
 }
 
 // Save the edited course now. Called by the timer, before switching course and when the page is
-// hidden, so a quick switch or a jump to Garmin Connect never loses the last change.
+// hidden, so a quick switch or a jump to the Connect IQ app never loses the last change.
 function flushSave() {
   clearTimeout(saveTimer);
   const c = pending;
@@ -252,7 +252,7 @@ el.copy.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(text);
     el.status.dataset.sticky = "1";
-    say("Copied. Now paste it in Garmin Connect.", "good");
+    say("Copied. Now paste it in the Connect IQ app.", "good");
     el.manualWrap.hidden = true;
   } catch {
     el.manual.value = text;

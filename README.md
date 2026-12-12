@@ -11,7 +11,7 @@ Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home scr
 - "Open GPX file" imports a route, waypoints or a recorded track. A recorded track is reduced to its
   corners.
 - "Copy for watch" copies the course as `lat,lon;lat,lon;...`. Paste it into the field's Course
-  setting in the Garmin Connect app.
+  setting in the Connect IQ app.
 
 Courses are saved in this phone's browser only. Nothing is sent to a server.
 
