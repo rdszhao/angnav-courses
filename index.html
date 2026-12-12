@@ -136,7 +136,7 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   <button class="hbtn" id="open-courses" type="button">Course</button>
 </header>
 
-<div id="map" aria-label="Map. Tap to add the next point."></div>
+<div id="map" role="region" aria-label="Map. Tap to add the next point."></div>
 
 <section id="panel">
   <p class="note example" id="example-note" hidden>This is an example course. Change it, or open Courses to start your own.</p>
@@ -150,6 +150,7 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
     <tbody id="legs"></tbody>
   </table>
   <p id="total"></p>
+  <p class="note" id="small-note" hidden></p>
   <div id="manual-wrap" hidden>
     <p class="note">Copy this text, then paste it in the Connect IQ app:</p>
     <textarea id="manual" readonly></textarea>
