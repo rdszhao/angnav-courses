@@ -1,8 +1,8 @@
-// Wires the waypoint rules, formats and saved courses to the map.
+// Wires the waypoint rules and formats to the map. Nothing is saved: a course lasts only while
+// the page is open.
 
 import { roles, legs } from "./geo.js";
 import { toWatch, parseGpx, reduceImport, snap, watchProblem } from "./format.js";
-import { listCourses, saveCourse, deleteCourse, newId } from "./store.js";
 
 const EXAMPLE = {
   name: "Example course",
@@ -19,13 +19,11 @@ const $ = (id) => document.getElementById(id);
 const el = {
   name: $("name"), legs: $("legs"), total: $("total"), copy: $("copy"), status: $("status"),
   undo: $("undo"), here: $("here"), manualWrap: $("manual-wrap"), manual: $("manual"),
-  exampleNote: $("example-note"), dialog: $("courses"), list: $("list"),
-  file: $("file"), del: $("delete"),
+  exampleNote: $("example-note"), dialog: $("courses"), file: $("file"),
 };
 
-let course = null;   // {id, name, points, example?}
+let course = null;   // {name, points, example?}
 let undoStack = [];
-let saveTimer = null;
 
 // ---------------------------------------------------------------- map
 
@@ -62,7 +60,7 @@ map.on("dblclick", () => clearTimeout(tapTimer));
 
 // What undo restores: the points, and whether this was still the example.
 function snapshot() {
-  return { points: course.points.map((p) => ({ ...p })), example: !!course.example, id: course.id, name: course.name };
+  return { points: course.points.map((p) => ({ ...p })), example: !!course.example, name: course.name };
 }
 
 function change(fn) {
@@ -73,26 +71,17 @@ function change(fn) {
   if (course.example) {
     // editing the example turns it into the owner's own course
     course.example = false;
-    course.id = newId();
     course.name = "My course";
   }
   render();
-  queueSave();
 }
 
 el.undo.addEventListener("click", () => {
   if (!undoStack.length) return;
   const prev = undoStack.pop();
-  if (prev.example && !course.example) {
-    // undoing the first edit of the example: drop the copy that edit saved
-    pending = null;
-    clearTimeout(saveTimer);
-    deleteCourse(course.id);
-  }
   Object.assign(course, prev);
   delete el.status.dataset.sticky;
   render();
-  if (!course.example) queueSave();
 });
 
 el.here.addEventListener("click", () => {
@@ -128,10 +117,8 @@ el.name.addEventListener("input", () => {
   course.name = el.name.value.trim() || "Untitled course";
   if (course.example) {
     course.example = false;
-    course.id = newId();
   }
   el.exampleNote.hidden = true;
-  queueSave();
 });
 
 // ---------------------------------------------------------------- drawing
@@ -203,35 +190,7 @@ function say(msg, tone = "") {
   el.status.className = `note ${tone}`;
 }
 
-// ---------------------------------------------------------------- saving
-
-let pending = null;   // the course object waiting to be saved
-
-function queueSave() {
-  clearTimeout(saveTimer);
-  pending = course;
-  saveTimer = setTimeout(flushSave, 1000);
-}
-
-// Save the edited course now. Called by the timer, before switching course and when the page is
-// hidden, so a quick switch or a jump to the Connect IQ app never loses the last change.
-function flushSave() {
-  clearTimeout(saveTimer);
-  const c = pending;
-  pending = null;
-  if (!c || c.example) return;
-  const ok = saveCourse({ id: c.id, name: c.name, points: c.points });
-  if (c !== course || (ok && el.status.dataset.warning)) return;
-  el.status.dataset.sticky = "1";
-  say(ok ? "Saved on this phone." : "Could not save on this phone. You can still copy the course.", ok ? "good" : "bad");
-}
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") flushSave();
-});
-window.addEventListener("pagehide", flushSave);
-
 function open(c) {
-  flushSave();
   clearTimeout(tapTimer);
   course = { ...c, points: c.points.map(snap) };
   undoStack = [];
@@ -264,49 +223,31 @@ el.copy.addEventListener("click", async () => {
   }
 });
 
-// ---------------------------------------------------------------- courses dialog
+// ---------------------------------------------------------------- course menu
 
-function fillList() {
-  const list = listCourses();
-  if (!list.length) {
-    const p = document.createElement("p");
-    p.className = "note";
-    p.textContent = "No saved courses yet. Courses save on this phone as you edit.";
-    el.list.replaceChildren(p);
-    return;
-  }
-  el.list.replaceChildren(
-    ...list.map((c) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("aria-current", String(c.id === course.id));
-      const name = document.createElement("span");
-      name.textContent = c.name;
-      const info = document.createElement("small");
-      info.textContent = `${c.points.length} points · ${new Date(c.updated).toLocaleDateString()}`;
-      b.append(name, info);
-      b.addEventListener("click", () => {
-        open(c);
-        el.dialog.close();
-      });
-      return b;
-    }),
-  );
+let clearArmed = false;
+function resetClear() {
+  clearArmed = false;
+  $("new").textContent = "New course";
 }
 
 $("open-courses").addEventListener("click", () => {
-  fillList();
-  resetDelete();
-  el.del.hidden = !!course.example;
+  resetClear();
   el.dialog.showModal();
 });
 $("close").addEventListener("click", () => el.dialog.close());
 
+// Nothing is saved, so clearing a course with points in it takes a second tap.
 $("new").addEventListener("click", () => {
+  if (course.points.length && !course.example && !clearArmed) {
+    clearArmed = true;
+    $("new").textContent = "Tap again to clear this course";
+    setTimeout(resetClear, 4000);
+    return;
+  }
   const today = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  open({ id: newId(), name: `Course ${today}`, points: [] });
+  open({ name: `Course ${today}`, points: [] });
   el.dialog.close();
-  saveCourse({ id: course.id, name: course.name, points: [] });
 });
 
 $("import").addEventListener("click", () => el.file.click());
@@ -322,32 +263,9 @@ el.file.addEventListener("change", async () => {
     say("No course points found in that file.", "bad");
     return;
   }
-  open({ id: newId(), name: f.name.replace(/\.gpx$/i, ""), points: pts });
-  queueSave();
-});
-
-let deleteArmed = false;
-function resetDelete() {
-  deleteArmed = false;
-  el.del.textContent = "Delete this course";
-}
-el.del.addEventListener("click", () => {
-  if (!deleteArmed) {
-    deleteArmed = true;
-    el.del.textContent = "Tap again to delete";
-    setTimeout(resetDelete, 4000);
-    return;
-  }
-  pending = null;   // do not save the course being deleted
-  clearTimeout(saveTimer);
-  deleteCourse(course.id);
-  const rest = listCourses();
-  open(rest[0] || EXAMPLE);
-  el.dialog.close();
-  say("Course deleted.");
+  open({ name: f.name.replace(/\.gpx$/i, ""), points: pts });
 });
 
 // ---------------------------------------------------------------- start
 
-const saved = listCourses();
-open(saved[0] || EXAMPLE);
+open(EXAMPLE);

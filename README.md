@@ -13,7 +13,8 @@ Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home scr
 - "Copy for watch" copies the course as `lat,lon;lat,lon;...`. Paste it into the field's Course
   setting in the Connect IQ app.
 
-Courses are saved in this phone's browser only. Nothing is sent to a server.
+Nothing is saved: a course lasts only while the page is open, so copy it for the watch before you
+leave. Nothing is sent to a server.
 
 The waypoint rules in `js/geo.js` are a port of `source/Course.mc` in the data field. Run the tests
 with `npm test` (Node 20 or later).

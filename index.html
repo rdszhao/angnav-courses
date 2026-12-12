@@ -127,21 +127,13 @@ dialog {
 dialog::backdrop { background: rgba(5, 15, 25, .55); }
 .dlg { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .dlg h2 { margin: 0; font: 700 1.6rem/1 var(--display); }
-.list { display: flex; flex-direction: column; gap: 6px; max-height: 40dvh; overflow-y: auto; }
-.list button {
-  text-align: left; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 10px 12px;
-  display: flex; justify-content: space-between; gap: 8px;
-}
-.list button[aria-current="true"] { border: 2px solid var(--wp); }
-.list small { color: var(--muted); white-space: nowrap; }
-.danger { border-color: var(--warn); color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <header>
   <input id="name" aria-label="Course name" autocomplete="off">
-  <button class="hbtn" id="open-courses" type="button">Courses</button>
+  <button class="hbtn" id="open-courses" type="button">Course</button>
 </header>
 
 <div id="map" aria-label="Map. Tap to add the next point."></div>
@@ -180,15 +172,14 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
 
 <dialog id="courses">
   <div class="dlg">
-    <h2>Courses</h2>
+    <h2>Course</h2>
+    <p class="note">Courses are not saved. Copy a course for the watch before you leave this page.</p>
     <div class="row">
       <button class="btn" id="new" type="button">New course</button>
       <button class="btn" id="import" type="button">Open GPX file</button>
     </div>
     <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>
-    <div class="list" id="list"></div>
     <div class="row">
-      <button class="btn danger" id="delete" type="button">Delete this course</button>
       <button class="btn" id="close" type="button">Done</button>
     </div>
   </div>
