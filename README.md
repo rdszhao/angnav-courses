@@ -21,3 +21,7 @@ leave. Nothing is sent to a server.
 The waypoint rules in `js/geo.js` are a port of `source/Course.mc` in the data field. Run the tests
 with `npm test` (Node 20 or later): `test/app.test.mjs` runs `js/app.js` against a small fake of
 the page and Leaflet (`test/support/fake-page.mjs`); `test/ui.playwright.js` is for a real browser.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
