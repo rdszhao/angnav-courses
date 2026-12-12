@@ -1,11 +1,14 @@
 // Browser checks for the course maker. Run with the Playwright MCP browser_run_code_unsafe tool
-// against 'python3 -m http.server 8765' in this folder, at a 390x844 viewport.
+// against 'python3 -m http.server 8765' in this folder, at a 390x844 viewport and again at 1280x800.
+// Place search is answered by a stub (page.route), so no request reaches Nominatim.
 async (page) => {
   const R = {};
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   const URL = 'http://localhost:8765/';
+  const vw = page.viewportSize().width;
+  const vh = page.viewportSize().height;
   const gpx = (pts) => ({ name: 'test.gpx', mimeType: 'application/gpx+xml',
     buffer: Buffer.from('<gpx><rte>' + pts.map(([a, b]) => `<rtept lat="${a}" lon="${b}"/>`).join('') + '</rte></gpx>') });
   const load = async (pts) => {
@@ -15,56 +18,156 @@ async (page) => {
   };
   const tap = async (fx, fy) => { const b = await page.locator('#map').boundingBox(); await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy); };
   const legs = () => page.$$eval('#legs tr', r => r.length);
+  const marks = () => page.$$eval('.mk', m => m.length);
+  const centre = async (sel) => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
+
+  // a stub for Nominatim: "kailua" finds one place, "zzzz" nothing, "fail" errors
+  let searches = 0;
+  await page.route('https://nominatim.openstreetmap.org/**', async (route) => {
+    searches++;
+    const q = new globalThis.URL(route.request().url()).searchParams.get('q') || '';
+    if (q.includes('fail')) return route.fulfill({ status: 503, body: 'busy' });
+    const body = q.toLowerCase().includes('kailua')
+      ? [{ name: 'Kailua Beach Park', display_name: 'Kailua Beach Park, Kailua, Honolulu County, Hawaii, United States', lat: '21.397', lon: '-157.727', boundingbox: ['21.393', '21.401', '-157.731', '-157.723'] }]
+      : [];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   await page.reload();
   await page.waitForTimeout(1000);
 
   // starts with the example, and keeps nothing in browser storage
   R.example = (await page.inputValue('#name')) === 'Example course' && (await legs()) === 3;
-  await tap(0.3, 0.7); await page.waitForTimeout(450);
+  R.noSideScroll = await noSideScroll();
+  await tap(0.3, 0.75); await page.waitForTimeout(450);
   R.tapAdds = (await legs()) === 4;
   await page.click('#undo'); await page.waitForTimeout(200);
   R.undo = (await legs()) === 3;
-  await tap(0.3, 0.7); await page.waitForTimeout(450);
-  R.nothingStored = await page.evaluate(() => localStorage.length === 0);
+  await tap(0.3, 0.75); await page.waitForTimeout(450);
+  R.nothingStored = await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0 && document.cookie === '');
   await page.reload(); await page.waitForTimeout(1000);
   R.reloadForgets = (await page.inputValue('#name')) === 'Example course' && (await legs()) === 3;
 
-  // copy gives the watch text
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: URL.slice(0, -1) });
+  // copy gives the watch text, confirmed by a toast that goes away
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write', 'geolocation'], { origin: URL.slice(0, -1) });
   await page.click('#copy');
   R.copy = (await page.evaluate(() => navigator.clipboard.readText())) === '21.28500,-157.84000;21.28500,-157.80500;21.24000,-157.77000;21.28000,-157.73000';
+  R.copyToast = (await page.textContent('#toast')).startsWith('Copied');
+  await page.waitForTimeout(3600);
+  R.toastGoes = (await page.textContent('#toast')) === '';
 
-  // GPX import, then New course needs a second tap to clear it
+  // units: the table and total change, the course does not
+  const firstLeg = () => page.textContent('#legs tr:first-child td.dist');
+  const km = await firstLeg();
+  await page.click('label:has(#unit-nm)');
+  R.unitsNM = (await firstLeg()).endsWith(' NM') && (await page.textContent('#total-unit')) === 'NM' && (await page.isDisabled('#undo'));
+  await page.click('label:has(#unit-mi)');
+  R.unitsMi = (await firstLeg()).endsWith(' mi');
+  await page.click('label:has(#unit-km)');
+  R.unitsBack = (await firstLeg()) === km;
+
+  // insert on a leg: tap the line between waypoint 1 and waypoint 2
+  const [x1, y1] = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
+  const [x2, y2] = await centre('.leaflet-marker-icon[title="Waypoint 2"]');
+  await page.mouse.click((x1 + x2) / 2, (y1 + y2) / 2); await page.waitForTimeout(450);
+  R.insertOnLeg = (await legs()) === 4 && (await page.$$eval('.leaflet-marker-icon', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Waypoint 2,Waypoint 3,Finish';
+  await page.click('#undo'); await page.waitForTimeout(200);
+  R.insertUndo = (await legs()) === 3;
+
+  // reverse: the finish becomes the start; undo puts it back
+  const finishAt = await centre('.leaflet-marker-icon[title="Finish"]');
+  await page.click('#reverse'); await page.waitForTimeout(200);
+  const startAt = await centre('.leaflet-marker-icon[title="Start"]');
+  R.reverse = Math.abs(finishAt[0] - startAt[0]) < 2 && Math.abs(finishAt[1] - startAt[1]) < 2 && (await page.textContent('#toast')).includes('Reversed');
+  await page.click('#undo'); await page.waitForTimeout(200);
+  R.reverseUndo = (await page.inputValue('#name')) === 'Example course';
+
+  // share link: copied (no share sheet here), and opening it brings back the same course
+  await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
+  await tap(0.3, 0.75); await page.waitForTimeout(450);
+  await page.fill('#name', 'Kailua & back');
+  await page.click('#share');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  R.shareCopied = /#n=Kailua%20%26%20back&p=[A-Za-z0-9_-]+$/.test(link) && (await page.textContent('#toast')).includes('Link copied');
+  await page.click('#copy');
+  const before = await page.evaluate(() => navigator.clipboard.readText());
+  await page.goto('about:blank');
+  await page.goto(link); await page.waitForTimeout(1000);
+  await page.click('#copy');
+  const after = await page.evaluate(() => navigator.clipboard.readText());
+  R.shareRoundTrip = (await page.inputValue('#name')) === 'Kailua & back' && before === after && (await legs()) === 4;
+  await tap(0.6, 0.8); await page.waitForTimeout(450);
+  R.editDropsHash = (await page.evaluate(() => location.hash)) === '';
+  await page.goto('about:blank');
+  await page.goto(URL + '#n=x&p=***'); await page.waitForTimeout(1000);
+  R.badLink = (await page.inputValue('#name')) === 'Example course' && (await page.textContent('#toast')).includes('broken');
+
+  // locate me: the map moves to the position and no point is added
+  await page.context().setGeolocation({ latitude: 21.275, longitude: -157.825, accuracy: 12 });
+  const n0 = await marks();
+  await page.click('#locate'); await page.waitForTimeout(1500);
+  R.locate = (await marks()) === n0 && (await page.$$eval('.me', m => m.length)) === 1 && (await page.isDisabled('#undo'));
+
+  // place search: results with a credit, keyboard choice moves the map, errors say so
+  await page.fill('#search', 'Kailua beach');
+  await page.waitForSelector('#search-results li', { timeout: 3000 });
+  R.searchResults = (await page.$$eval('#search-results li', l => l.length)) === 1
+    && (await page.isVisible('#search-credit')) && (await page.getAttribute('#search', 'aria-expanded')) === 'true';
+  const startPos = () => page.$eval('.leaflet-marker-icon[title="Start"]', (m) => m.getBoundingClientRect().x + ',' + m.getBoundingClientRect().y);
+  const viewBefore = await startPos();
+  await page.press('#search', 'ArrowDown');
+  R.searchKeyboard = (await page.getAttribute('#search', 'aria-activedescendant')) === 'place-0'
+    && (await page.getAttribute('#place-0', 'aria-selected')) === 'true';
+  await page.press('#search', 'Enter'); await page.waitForTimeout(1500);
+  R.searchChoose = (await page.isHidden('#search-pop')) && (await marks()) === n0
+    && (await startPos()) !== viewBefore && (await page.textContent('#search-live')).includes('Map moved to Kailua Beach Park');
+  await page.fill('#search', 'zzzz'); await page.waitForTimeout(1800);
+  R.searchEmpty = (await page.textContent('#search-msg')).includes('No places found');
+  await page.fill('#search', 'fail please'); await page.waitForTimeout(1800);
+  R.searchError = (await page.textContent('#search-msg')).includes('not answering');
+  await page.fill('#search', 'ka'); await page.waitForTimeout(1500);
+  const s0 = searches;
+  await page.fill('#search', 'kai'); await page.fill('#search', 'kail'); await page.fill('#search', 'kailu');
+  await page.waitForTimeout(1500);
+  R.searchDebounced = searches - s0 === 1;
+  await page.press('#search', 'Escape'); await page.press('#search', 'Escape');
+  R.searchEscape = (await page.inputValue('#search')) === '';
+
+  // GPX import, then New course needs a second tap to clear it; then the empty state
   await load([[21.285, -157.84], [21.2851, -157.8225], [21.285, -157.805]]);
   R.importAllWaypoints = (await page.$$eval('.mk.wp', m => m.length)) === 1 && (await legs()) === 2;
-  R.markerNames = (await page.$$eval('.leaflet-marker-icon', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Finish';
+  R.markerNames = (await page.$$eval('.leaflet-marker-icon:has(.mk)', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Finish';
   await page.click('#open-courses'); await page.click('#new');
   R.newNeedsSecondTap = (await page.textContent('#new')).includes('Tap again') && (await legs()) === 2;
   await page.click('#new'); await page.waitForTimeout(200);
-  R.newClears = (await page.$$eval('.mk', m => m.length)) === 0;
+  R.newClears = (await marks()) === 0 && (await page.isVisible('#empty')) && (await page.isDisabled('#copy'));
 
-  // warnings: too close together, and too long for the setting
+  // warnings: too close together, and too long for the setting; they stay in the status line
   await load([[21.285, -157.84], [21.285, -157.84]]);
   R.tooClose = (await page.isDisabled('#copy')) && (await page.textContent('#status')).includes('too close together');
   await load(Array.from({ length: 900 }, (_, i) => [21.3 + (i % 2) * 0.0005, -157.9 + i * 0.0003]));
   R.tooLong = (await page.isDisabled('#copy')) && (await page.textContent('#status')).includes('Too long');
+  await page.waitForTimeout(7000);
+  R.warningStays = (await page.textContent('#status')).includes('Too long');
 
   // over 150 waypoints: a note for small-memory watches; over 1,000 points: cut to the watch's waypoints
   await load(Array.from({ length: 200 }, (_, i) => [21.3, -157.8 + i * 0.0003]));
   R.smallNote = (await page.isVisible('#small-note')) && !(await page.isDisabled('#copy'));
   await load(Array.from({ length: 5000 }, (_, i) => [21.3 + (i % 2) * 0.0005, -157.9 + i * 0.0003]));
-  R.thinned = (await page.textContent('#status')).includes('more points than the watch') && (await page.$$eval('.mk', m => m.length)) <= 501;
+  R.thinned = (await page.textContent('#import-note')).includes('more points than the watch') && (await marks()) <= 501;
 
-  // double-tap zooms without adding points; copy button stays on screen
+  // double-tap zooms without adding points; copy button stays on screen; no sideways scroll
   await load([[21.285, -157.84], [21.285, -157.805]]);
-  const n0 = await page.$$eval('.mk', m => m.length);
+  const n1 = await marks();
   const b = await page.locator('#map').boundingBox();
   await page.mouse.dblclick(b.x + b.width * 0.5, b.y + b.height * 0.6); await page.waitForTimeout(800);
-  R.doubleTap = (await page.$$eval('.mk', m => m.length)) === n0;
+  R.doubleTap = (await marks()) === n1;
   const cb = await page.locator('#copy').boundingBox();
-  R.copyVisible = cb.y + cb.height <= 844;
+  R.copyVisible = cb.y + cb.height <= vh && cb.x >= 0 && cb.x + cb.width <= vw;
+  R.noSideScrollEnd = await noSideScroll();
 
   R.all = Object.entries(R).filter(([k]) => k !== 'all').every(([, v]) => v === true);
   return R;

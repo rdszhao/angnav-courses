@@ -410,7 +410,7 @@ function render() {
   el.copy.disabled = !!problem;
   el.manualWrap.hidden = true;
   // A warning stays in the status line until it is fixed.
-  if (pts.length === 0) say("Tap the map to add the start.");
+  if (pts.length === 0) say("Add at least 2 points.");
   else if (pts.length === 1) say(problem);
   else if (problem) say(problem, "bad");
   else say(`${rv.chars.toLocaleString("en-US")} characters, fits the watch setting.`);
