@@ -1,6 +1,8 @@
 # Angular Nav Courses
 
-A phone web page for making courses for the Angular Nav data field (Garmin fenix 7X).
+A phone web page for making courses for the [Angular Nav](https://github.com/rdszhao/angular-nav)
+data field for Garmin watches. The field's code, and a guide to reading its screen, are in that
+repository.
 
 Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home screen.
 
