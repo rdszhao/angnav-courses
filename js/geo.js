@@ -81,39 +81,71 @@ export function simplify(points, tolM = SIMPLIFY_TOL_M) {
   return out;
 }
 
-// Indices the watch keeps while reading the course: a point under the spacing (10 m) from the
+// The watch's reading of a course, one point at a time: a point under the spacing (10 m) from the
 // previous kept one is skipped; at maxPoints kept points (500, or 150 on watches with little
 // memory) every other one is dropped and the spacing doubles; the last point is always added back
 // if it is over 1 m away. Distances are measured as Course.mc does: metres east and north of the
 // first point, east scaled by the cosine of the first point's latitude, stored as 32-bit floats.
-export function spaced(points, maxPoints = MAX_POINTS) {
-  const n = points.length;
-  if (n === 0) return [];
-  const lat0 = points[0].lat * RAD;
-  const lon0 = points[0].lon * RAD;
-  const cos0 = Math.cos(lat0);
-  const x = new Float64Array(n);
-  const y = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    x[i] = Math.fround((points[i].lon * RAD - lon0) * cos0 * EARTH_R);
-    y[i] = Math.fround((points[i].lat * RAD - lat0) * EARTH_R);
-  }
-  const dist = (i, j) => Math.hypot(x[j] - x[i], y[j] - y[i]);
-  let kept = [];
+// add(lat, lon, item) feeds a point; done() gives the items of the kept points, in order. Only
+// the kept points are held, so a reader of any length needs at most maxPoints of memory.
+export function watchReader(maxPoints = MAX_POINTS) {
+  let lat0 = 0;
+  let lon0 = 0;
+  let cos0 = 1;
+  let started = false;
   let spacing = SPACING_M;
-  for (let i = 0; i < n; i++) {
-    if (kept.length && dist(kept[kept.length - 1], i) < spacing) continue;
-    kept.push(i);
-    if (kept.length >= maxPoints) {
-      kept = kept.filter((_, k) => k % 2 === 0);
-      spacing *= 2;
-    }
-  }
-  const last = n - 1;
-  if (last > 0 && kept[kept.length - 1] !== last && dist(kept[kept.length - 1], last) > 1) {
-    kept.push(last);
-  }
-  return kept;
+  let xs = [];
+  let ys = [];
+  let items = [];
+  let lastX = 0;
+  let lastY = 0;
+  let lastItem;
+  let fed = 0;
+  return {
+    add(lat, lon, item) {
+      const la = lat * RAD;
+      const lo = lon * RAD;
+      if (!started) {
+        lat0 = la;
+        lon0 = lo;
+        cos0 = Math.cos(la);
+        started = true;
+      }
+      const x = Math.fround((lo - lon0) * cos0 * EARTH_R);
+      const y = Math.fround((la - lat0) * EARTH_R);
+      lastX = x;
+      lastY = y;
+      lastItem = item;
+      fed++;
+      const n = xs.length;
+      if (n > 0 && Math.hypot(x - xs[n - 1], y - ys[n - 1]) < spacing) return;
+      xs.push(x);
+      ys.push(y);
+      items.push(item);
+      if (xs.length >= maxPoints) {
+        const even = (_, k) => k % 2 === 0;
+        xs = xs.filter(even);
+        ys = ys.filter(even);
+        items = items.filter(even);
+        spacing *= 2;
+      }
+    },
+    done() {
+      const n = xs.length;
+      const out = items.slice();
+      if (fed > 1 && n > 0 && Math.hypot(lastX - xs[n - 1], lastY - ys[n - 1]) > 1) {
+        out.push(lastItem);
+      }
+      return out;
+    },
+  };
+}
+
+// Indices of the points the watch keeps (see watchReader).
+export function spaced(points, maxPoints = MAX_POINTS) {
+  const r = watchReader(maxPoints);
+  points.forEach((p, i) => r.add(p.lat, p.lon, i));
+  return r.done();
 }
 
 // "start", "waypoint", "dropped" or "finish" for each point. A dropped point is one the watch
