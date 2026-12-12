@@ -430,6 +430,7 @@ test("place search shows results and choosing one flies the map there", async (t
   const p = await load({ fetch: async () => ({ ok: true, json: async () => answer }) });
   p.$("search").value = "Kailua beach";
   await p.$("search").dispatch("input");
+  await p.$("search").dispatch("keydown", { key: "Enter", preventDefault() {} });
   t.mock.timers.tick(1000);
   await new Promise((r) => setImmediate(r));
   assert.equal(p.log.fetches.length, 1);
@@ -451,6 +452,7 @@ test("place search offline says it needs a connection", async (t) => {
   navigator.onLine = false;
   p.$("search").value = "Kailua";
   await p.$("search").dispatch("input");
+  await p.$("search").dispatch("keydown", { key: "Enter", preventDefault() {} });
   t.mock.timers.tick(1000);
   await new Promise((r) => setImmediate(r));
   assert.match(p.$("search-msg").textContent, /No connection/);

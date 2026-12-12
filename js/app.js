@@ -565,9 +565,10 @@ function choosePlace(i, byPointer) {
   if (byPointer) el.search.blur?.();   // drop the phone keyboard so the map shows
 }
 
+// Searches run on Enter or the keyboard's search key only: Nominatim's usage policy does not allow
+// searching as you type.
 el.search.addEventListener("input", () => {
   el.searchClear.hidden = !el.search.value;
-  search.type(el.search.value);
 });
 el.search.addEventListener("focus", () => {
   if (places.length) showPop(true);

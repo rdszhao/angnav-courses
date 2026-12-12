@@ -112,7 +112,7 @@ async (page) => {
   R.locate = (await marks()) === n0 && (await page.$$eval('.me', m => m.length)) === 1 && (await page.isDisabled('#undo'));
 
   // place search: results with a credit, keyboard choice moves the map, errors say so
-  await page.fill('#search', 'Kailua beach');
+  await page.fill('#search', 'Kailua beach'); await page.press('#search', 'Enter');
   await page.waitForSelector('#search-results li', { timeout: 3000 });
   R.searchResults = (await page.$$eval('#search-results li', l => l.length)) === 1
     && (await page.isVisible('#search-credit')) && (await page.getAttribute('#search', 'aria-expanded')) === 'true';
@@ -124,15 +124,16 @@ async (page) => {
   await page.press('#search', 'Enter'); await page.waitForTimeout(1500);
   R.searchChoose = (await page.isHidden('#search-pop')) && (await marks()) === n0
     && (await startPos()) !== viewBefore && (await page.textContent('#search-live')).includes('Map moved to Kailua Beach Park');
-  await page.fill('#search', 'zzzz'); await page.waitForTimeout(1800);
+  await page.fill('#search', 'zzzz'); await page.press('#search', 'Enter'); await page.waitForTimeout(1800);
   R.searchEmpty = (await page.textContent('#search-msg')).includes('No places found');
-  await page.fill('#search', 'fail please'); await page.waitForTimeout(1800);
+  await page.fill('#search', 'fail please'); await page.press('#search', 'Enter'); await page.waitForTimeout(1800);
   R.searchError = (await page.textContent('#search-msg')).includes('not answering');
-  await page.fill('#search', 'ka'); await page.waitForTimeout(1500);
+  // typing alone never searches (Nominatim's policy); Enter sends one request
   const s0 = searches;
-  await page.fill('#search', 'kai'); await page.fill('#search', 'kail'); await page.fill('#search', 'kailu');
-  await page.waitForTimeout(1500);
-  R.searchDebounced = searches - s0 === 1;
+  await page.fill('#search', 'kailua bay'); await page.waitForTimeout(1500);
+  const typedOnly = searches - s0;
+  await page.press('#search', 'Enter'); await page.waitForTimeout(1500);
+  R.searchOnEnterOnly = typedOnly === 0 && searches - s0 === 1;
   await page.press('#search', 'Escape'); await page.press('#search', 'Escape');
   R.searchEscape = (await page.inputValue('#search')) === '';
 

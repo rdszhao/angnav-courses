@@ -40,10 +40,9 @@ link removes the link from the address bar, so a reload never brings back an old
 
 ## Place search
 
-Searches wait for a 0.7 s pause in typing, need 3 characters, send at most one request a second and
-cancel a request whose answer is no longer wanted. Note that Nominatim's usage policy asks clients
-not to search as you type; to search only on Enter, remove the `input` handler's `search.type` call
-in `js/app.js` (Enter and the keyboard's search key already call `search.submit`).
+Searches run when you press Enter or the keyboard's search key (Nominatim's usage policy does not
+allow searching as you type). They need 3 characters, send at most one request a second and
+cancel a request whose answer is no longer wanted.
 
 ## Code and tests
 
