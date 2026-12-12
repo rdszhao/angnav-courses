@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distance, bearing, simplify, roles, legs } from "../js/geo.js";
+import { distance, bearing, simplify, roles, legs, spaced } from "../js/geo.js";
 
 const pts = (list) => list.map(([lat, lon]) => ({ lat, lon }));
 
@@ -70,4 +70,31 @@ test("no points, one point, two points", () => {
   assert.deepEqual(legs([]), []);
   assert.deepEqual(legs([C[0]]), []);
   assert.deepEqual(roles(C.slice(0, 2)), ["start", "finish"]);
+});
+
+// The watch measures the 10 m spacing on a flat plane around the first point (Course.mc local()),
+// with east-west metres scaled by the cosine of the first point's latitude. Far from the first
+// point that differs from the true distance, and the page must agree with the watch.
+test("spacing is measured on the watch's plane around the first point", () => {
+  const east6m = 6 / (111195 * Math.cos(60 * Math.PI / 180));   // 6 m east at 60 N, in degrees
+  const course = pts([[0, 0], [30, 0], [60, 0], [60, east6m], [60, 1]]);
+  // on the watch's plane those 6 m are 12 m (cos 0 / cos 60), so it keeps the point
+  assert.deepEqual(roles(course), ["start", "waypoint", "waypoint", "waypoint", "finish"]);
+});
+
+test("spaced gives the watch's kept indices, with a smaller limit on small-memory watches", () => {
+  const line = Array.from({ length: 200 }, (_, i) => ({ lat: 21.3, lon: -157.8 + i * 30 / 103600 }));
+  assert.equal(spaced(line).length, 200);
+  const small = spaced(line, 150);
+  assert.ok(small.length < 150);
+  assert.equal(small[0], 0);
+  assert.equal(small[small.length - 1], 199);
+});
+
+test("simplify of a 30,000-point zigzag finishes quickly", () => {
+  const zz = Array.from({ length: 30000 }, (_, i) => ({ lat: 21.3 + (i % 2) * 0.001, lon: -157.8 + i * 0.0001 }));
+  const t = performance.now();
+  const keep = simplify(zz);
+  assert.ok(keep.length > 29000);
+  assert.ok(performance.now() - t < 3000, `took ${Math.round(performance.now() - t)} ms`);
 });
