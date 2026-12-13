@@ -37,7 +37,12 @@ export class El {
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn); }
   dispatch(type, ev = {}) { return Promise.all((this.listeners[type] || []).map((f) => f({ target: this, ...ev }))); }
-  click() { this.clicked = (this.clicked || 0) + 1; return this.dispatch("click"); }
+  // a click first reaches the document's capturing listeners, as in a browser
+  click() {
+    this.clicked = (this.clicked || 0) + 1;
+    (fake.document?.listeners?.click || []).forEach((f) => f({ target: this }));
+    return this.dispatch("click");
+  }
   get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
   set textContent(v) { this.children = []; this._text = String(v); this.textWrites++; }
   set innerHTML(html) {
@@ -157,6 +162,8 @@ export async function load({ leaflet = true, clipboard = "ok", execCommand = fal
   const ids = new Map();
   const document = {
     activeElement: null,
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
     getElementById(id) {
       if (!ids.has(id)) ids.set(id, new El(id === "legs" ? "tbody" : "div", id));
       return ids.get(id);

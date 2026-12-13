@@ -73,14 +73,14 @@ async (page) => {
   const [x1, y1] = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
   const [x2, y2] = await centre('.leaflet-marker-icon[title="Waypoint 2"]');
   await page.mouse.click((x1 + x2) / 2, (y1 + y2) / 2); await page.waitForTimeout(450);
-  R.insertOnLeg = (await legs()) === 4 && (await page.$$eval('.leaflet-marker-icon', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Waypoint 2,Waypoint 3,Finish';
+  R.insertOnLeg = (await legs()) === 4 && (await page.$$eval('.leaflet-marker-icon', m => m.map(x => x.title).join())) === 'Waypoint 1,Waypoint 2,Waypoint 3,Waypoint 4,Waypoint 5';
   await page.click('#undo'); await page.waitForTimeout(200);
   R.insertUndo = (await legs()) === 3;
 
-  // reverse: the finish becomes the start; undo puts it back
-  const finishAt = await centre('.leaflet-marker-icon[title="Finish"]');
+  // reverse: the last waypoint becomes waypoint 1; undo puts it back
+  const finishAt = await centre('.leaflet-marker-icon[title="Waypoint 4"]');
   await page.click('#reverse'); await page.waitForTimeout(200);
-  const startAt = await centre('.leaflet-marker-icon[title="Start"]');
+  const startAt = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
   R.reverse = Math.abs(finishAt[0] - startAt[0]) < 2 && Math.abs(finishAt[1] - startAt[1]) < 2 && (await page.textContent('#toast')).includes('Reversed');
   await page.click('#undo'); await page.waitForTimeout(200);
   R.reverseUndo = (await page.inputValue('#name')) === 'Example course';
@@ -116,7 +116,7 @@ async (page) => {
   await page.waitForSelector('#search-results li', { timeout: 3000 });
   R.searchResults = (await page.$$eval('#search-results li', l => l.length)) === 1
     && (await page.isVisible('#search-credit')) && (await page.getAttribute('#search', 'aria-expanded')) === 'true';
-  const startPos = () => page.$eval('.leaflet-marker-icon[title="Start"]', (m) => m.getBoundingClientRect().x + ',' + m.getBoundingClientRect().y);
+  const startPos = () => page.$eval('.leaflet-marker-icon[title="Waypoint 1"]', (m) => m.getBoundingClientRect().x + ',' + m.getBoundingClientRect().y);
   const viewBefore = await startPos();
   await page.press('#search', 'ArrowDown');
   R.searchKeyboard = (await page.getAttribute('#search', 'aria-activedescendant')) === 'place-0'
@@ -137,14 +137,39 @@ async (page) => {
   await page.press('#search', 'Escape'); await page.press('#search', 'Escape');
   R.searchEscape = (await page.inputValue('#search')) === '';
 
-  // GPX import, then New course needs a second tap to clear it; then the empty state
-  await load([[21.285, -157.84], [21.2851, -157.8225], [21.285, -157.805]]);
-  R.importAllWaypoints = (await page.$$eval('.mk.wp', m => m.length)) === 1 && (await legs()) === 2;
-  R.markerNames = (await page.$$eval('.leaflet-marker-icon:has(.mk)', m => m.map(x => x.title).join())) === 'Start,Waypoint 1,Finish';
-  await page.click('#open-courses'); await page.click('#new');
-  R.newNeedsSecondTap = (await page.textContent('#new')).includes('Tap again') && (await legs()) === 2;
-  await page.click('#new'); await page.waitForTimeout(200);
-  R.newClears = (await marks()) === 0 && (await page.isVisible('#empty')) && (await page.isDisabled('#copy'));
+  // GPX import: every waypoint numbered 1 to N in the same look; a point under 10 m from the one
+  // before is a grey dot with no number; no S, F, Start or Finish anywhere
+  await load([[21.285, -157.84], [21.285, -157.83995], [21.2851, -157.8225], [21.285, -157.805]]);
+  R.importAllWaypoints = (await page.$$eval('.mk.wp', m => m.map(x => x.textContent).join())) === '1,2,3'
+    && (await page.$$eval('.mk.dropped', m => m.length)) === 1 && (await legs()) === 2;
+  R.markerNames = (await page.$$eval('.leaflet-marker-icon:has(.mk)', m => m.map(x => x.title).join())) === 'Waypoint 1,Skipped point,Waypoint 2,Waypoint 3';
+  R.legLabels = (await page.$$eval('#legs td.leg', t => t.map(x => x.textContent).join('|'))) === '1 → 2|2 → 3';
+  R.noStartFinish = await page.evaluate(() => !/\b(Start|Finish)\b/.test(document.body.innerText)
+    && ![...document.querySelectorAll('[title]')].some(e => /Start|Finish/.test(e.title)) && !document.querySelector('.mk.end'));
+  R.noNewCourse = (await page.$$('#new')).length === 0 && !(await page.textContent('#courses')).includes('New course');
+
+  // Reset: in the tool row; on an edited course it needs a second tap, shown as a warning
+  const rb = await page.locator('#reset').boundingBox();
+  const ub = await page.locator('#undo').boundingBox();
+  R.resetInToolRow = (await page.isVisible('#reset')) && Math.abs(rb.y - ub.y) < 2 && rb.x + rb.width <= vw;
+  await page.click('#reset');
+  const armedColour = await page.$eval('#reset', b => getComputedStyle(b).color);
+  const warnColour = await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--warn)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
+  R.resetNeedsSecondTap = (await page.textContent('#reset')).includes('Tap again to reset') && armedColour === warnColour
+    && (await page.textContent('#reset-live')).length > 0 && (await legs()) === 2;
+  await page.waitForTimeout(4300);
+  R.resetDisarmsAfter4s = (await page.textContent('#reset')).trim() === 'Reset' && (await legs()) === 2;
+  await page.click('#reset');
+  await page.click('label:has(#unit-nm)'); await page.click('label:has(#unit-km)');
+  R.resetDisarmsOnOtherAction = (await page.textContent('#reset')).trim() === 'Reset';
+  // by keyboard: focus Reset and press Enter twice
+  await page.focus('#reset'); await page.keyboard.press('Enter');
+  R.resetKeyboardArms = (await page.textContent('#reset')).includes('Tap again');
+  const viewBeforeReset = await page.evaluate(() => document.querySelector('.leaflet-map-pane').style.transform);
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  R.resetClears = (await marks()) === 0 && (await page.isVisible('#empty')) && (await page.isDisabled('#copy'))
+    && (await page.textContent('#toast')).includes('Course reset') && !(await page.evaluate(() => document.getElementById('courses').open))
+    && (await page.evaluate(() => document.querySelector('.leaflet-map-pane').style.transform)) === viewBeforeReset;
 
   // warnings: too close together, and too long for the setting; they stay in the status line
   await load([[21.285, -157.84], [21.285, -157.84]]);

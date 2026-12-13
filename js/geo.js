@@ -150,7 +150,8 @@ export function spaced(points, maxPoints = MAX_POINTS) {
 
 // "start", "waypoint", "dropped" or "finish" for each point. A dropped point is one the watch
 // skips because it is under 10 m from the previous waypoint. kept is spaced(points), when the
-// caller already has it.
+// caller already has it. The page numbers every point that is not dropped 1 to N; start and
+// finish are only the first and last of them.
 export function roles(points, kept = spaced(points)) {
   if (points.length === 0) return [];
   if (points.length === 1) return ["start"];
@@ -162,10 +163,10 @@ export function roles(points, kept = spaced(points)) {
 }
 
 // The legs the watch steers: straight from each waypoint to the next. The rhumb line on the
-// watch is the leg from the previous waypoint to the next one.
+// watch is the leg from the previous waypoint to the next one. Legs are labelled by waypoint
+// number ("1 → 2"), counting only the waypoints the watch keeps.
 export function legs(points, kept = spaced(points)) {
   if (points.length < 2) return [];
-  const name = (k) => (k === 0 ? "Start" : k === kept.length - 1 ? "Finish" : String(k));
   const out = [];
   for (let k = 0; k < kept.length - 1; k++) {
     const a = points[kept[k]];
@@ -173,7 +174,7 @@ export function legs(points, kept = spaced(points)) {
     out.push({
       from: kept[k],
       to: kept[k + 1],
-      label: `${name(k)} → ${name(k + 1)}`,
+      label: `${k + 1} → ${k + 2}`,
       metres: distance(a, b),
       bearing: bearing(a, b),
     });

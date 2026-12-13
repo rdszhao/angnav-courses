@@ -30,7 +30,7 @@ export function review(points) {
   let problem = null;
   if (points.length < 2) problem = "Add at least 2 points.";
   else if (ls.length === 0) {
-    problem = "The points are too close together for the watch. Move the finish away from the start.";
+    problem = "The points are too close together for the watch. Move the last point away from the first.";
   } else if (chars > SETTING_LIMIT) {
     problem = `Too long for the watch setting (${chars.toLocaleString("en-US")} of 16,000 characters). Delete some points.`;
   }

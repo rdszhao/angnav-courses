@@ -71,7 +71,20 @@ test("a marker being dragged is not moved back by a tap that lands meanwhile", a
 test("markers are named for screen readers", async (t) => {
   timers(t);
   const p = await load();
-  assert.deepEqual(p.markers().map((m) => m.options.title), ["Start", "Waypoint 1", "Waypoint 2", "Finish"]);
+  assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1", "Waypoint 2", "Waypoint 3", "Waypoint 4"]);
+});
+
+test("every waypoint is numbered 1 to N in the same look; a skipped point is a grey dot with no number", async (t) => {
+  timers(t);
+  const p = await load();
+  // the second point is 5 m from the first, so the watch skips it
+  await p.file("near.gpx", p.route([[21.285, -157.84], [21.285, -157.83995], [21.285, -157.805], [21.24, -157.77]]));
+  const ms = p.markers();
+  assert.deepEqual(ms.map((m) => m.options.title), ["Waypoint 1", "Skipped point", "Waypoint 2", "Waypoint 3"]);
+  assert.deepEqual(ms.map((m) => m.options.icon.html), [
+    '<div class="mk wp">1</div>', '<div class="mk dropped"></div>', '<div class="mk wp">2</div>', '<div class="mk wp">3</div>',
+  ]);
+  assert.deepEqual(p.$("legs").children.map((tr) => tr.children[0].textContent), ["1 → 2", "2 → 3"]);
 });
 
 test("undo goes back step by step, to the example", async (t) => {
@@ -85,32 +98,91 @@ test("undo goes back step by step, to the example", async (t) => {
   assert.equal(p.$("undo").disabled, true);
 });
 
-test("a tap waiting to be added is dropped when a new course starts", async (t) => {
+test("a tap waiting to be added is dropped when the course is reset", async (t) => {
   timers(t);
   const p = await load();
   p.tap(21.3, -157.8);
-  await p.$("open-courses").click();
-  await p.$("new").click();
+  await p.$("reset").click();               // the example resets with one tap
   t.mock.timers.tick(300);
   assert.equal(p.markers().length, 0);
 });
 
-test("New course on an edited course needs a second tap, and an old timer does not cut it short", async (t) => {
+test("Reset on the example or an empty course takes one tap", async (t) => {
+  timers(t);
+  const p = await load();
+  await p.$("reset").click();
+  assert.equal(p.markers().length, 0);
+  assert.match(p.$("name").value, /^Course /);
+  assert.equal(p.toast(), "Course reset");
+  await p.$("reset").click();
+  assert.equal(p.$("reset").className.includes("armed"), false, "an empty course is not armed");
+  assert.equal(p.toast(), "Course reset");
+});
+
+test("Reset on an edited course needs a second tap, then empties it and keeps the map view", async (t) => {
   timers(t);
   const p = await load();
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
-  await p.$("open-courses").click();
-  await p.$("new").click();                 // armed; its 4 s timer starts
-  assert.match(p.$("new-label").textContent, /Tap again/);
-  t.mock.timers.tick(1000);
-  await p.$("close").click();
-  await p.$("open-courses").click();        // disarmed
-  t.mock.timers.tick(1000);
-  await p.$("new").click();                 // armed again at 2 s
-  t.mock.timers.tick(2500);                 // the first timer would have fired at 4 s
-  await p.$("new").click();
+  const view = p.log.view;
+  const fitted = p.log.fitted;
+  await p.$("reset").click();
+  assert.equal(p.$("reset-label").textContent, "Tap again to reset");
+  assert.ok(p.$("reset").classList.contains("armed"), "styled as a warning");
+  assert.match(p.$("reset-live").textContent, /again/, "announced to screen readers");
+  assert.equal(p.markers().length, 5, "the first tap clears nothing");
+  assert.equal(p.toast(), "");
+  await p.$("reset").click();
   assert.equal(p.markers().length, 0, "the second tap clears the course");
+  assert.equal(p.$("empty").hidden, false);
+  assert.equal(p.toast(), "Course reset");
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  assert.equal(p.$("reset").classList.contains("armed"), false);
+  assert.equal(p.$("courses").open, false, "no dialog opened");
+  assert.equal(p.log.view, view, "the map did not move");
+  assert.equal(p.log.fitted, fitted);
+  assert.equal(p.$("undo").disabled, true);
+});
+
+test("an armed Reset disarms after 4 s, and an old timer does not cut a new arming short", async (t) => {
+  timers(t);
+  const p = await load();
+  p.tap(21.3, -157.8);
+  t.mock.timers.tick(300);
+  await p.$("reset").click();               // armed; its 4 s timer starts
+  t.mock.timers.tick(4100);
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  assert.equal(p.$("reset").classList.contains("armed"), false);
+  await p.$("reset").click();               // armed again
+  assert.equal(p.markers().length, 5);
+  t.mock.timers.tick(1000);
+  await p.$("units").click();               // any other action disarms
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  t.mock.timers.tick(1000);
+  await p.$("reset").click();               // armed again at 2 s
+  t.mock.timers.tick(2500);                 // the first timer would have fired at 4 s
+  assert.equal(p.$("reset-label").textContent, "Tap again to reset");
+  await p.$("reset").click();
+  assert.equal(p.markers().length, 0);
+});
+
+test("an armed Reset disarms on any other action", async (t) => {
+  timers(t);
+  const p = await load();
+  p.tap(21.3, -157.8);
+  t.mock.timers.tick(300);
+  await p.$("reset").click();
+  await p.$("open-courses").click();
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  await p.$("close").click();
+  await p.$("reset").click();
+  p.tap(21.31, -157.8);                     // a map tap: the edit disarms it
+  t.mock.timers.tick(300);
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  await p.$("reset").click();
+  await p.$("undo").click();
+  assert.equal(p.$("reset-label").textContent, "Reset");
+  assert.equal(p.markers().length, 5, "nothing was reset");
 });
 
 test("copy puts the watch text on the clipboard", async (t) => {
@@ -151,8 +223,7 @@ test("'Copied.' does not carry over to a course opened afterwards", async (t) =>
 test("adding my position to an empty course confirms it and keeps the warning", async (t) => {
   timers(t);
   const p = await load();
-  await p.$("open-courses").click();
-  await p.$("new").click();
+  await p.$("reset").click();
   await p.$("here").click();
   p.log.geo[0].ok({ coords: { latitude: 21.3, longitude: -157.8, accuracy: 7.4 } });
   assert.match(p.toast(), /Added a point at your position \(within 7 m\)/);
@@ -164,8 +235,7 @@ test("a position that arrives after the course changed is not added", async (t) 
   timers(t);
   const p = await load();
   await p.$("here").click();
-  await p.$("open-courses").click();
-  await p.$("new").click();
+  await p.$("reset").click();
   p.log.geo[0].ok({ coords: { latitude: 21.3, longitude: -157.8, accuracy: 5 } });
   assert.equal(p.markers().length, 0);
   assert.equal(p.$("here").disabled, false);
@@ -274,8 +344,7 @@ test("a course with no points shows the empty state, not the leg table", async (
   timers(t);
   const p = await load();
   assert.equal(p.$("empty").hidden, true);
-  await p.$("open-courses").click();
-  await p.$("new").click();
+  await p.$("reset").click();
   assert.equal(p.$("empty").hidden, false);
   assert.equal(p.$("leg-table").hidden, true);
   assert.equal(p.$("share").disabled, true);
@@ -290,7 +359,7 @@ test("a tap on the course line inserts a point into that leg, and undo takes it 
   t.mock.timers.tick(300);
   assert.equal(p.markers().length, 5);
   assert.equal(p.markers()[2].getLatLng().lat, 21.262);
-  assert.deepEqual(p.markers().map((m) => m.options.title), ["Start", "Waypoint 1", "Waypoint 2", "Waypoint 3", "Finish"]);
+  assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1", "Waypoint 2", "Waypoint 3", "Waypoint 4", "Waypoint 5"]);
   // the next tap off the line goes on the end again
   p.tap(21.3, -157.7);
   t.mock.timers.tick(300);
@@ -313,7 +382,7 @@ test("a double-tap on the course line zooms and adds nothing", async (t) => {
   assert.equal(p.markers().length, 4);
 });
 
-test("reverse swaps start and finish, and undo puts it back", async (t) => {
+test("reverse turns the course around, and undo puts it back", async (t) => {
   timers(t);
   const p = await load();
   await p.$("reverse").click();

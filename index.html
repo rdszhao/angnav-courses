@@ -201,8 +201,8 @@ header {
 .units input:checked + span { background: var(--ink); color: var(--card); }
 .units input:focus-visible + span { outline: 3px solid var(--wp); outline-offset: 1px; }
 
-/* tools: four equal buttons, icon over label */
-.tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+/* tools: five equal buttons, icon over label */
+.tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
 .tool {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-height: 56px; padding: 6px var(--s1); border: 1.5px solid var(--line-2); border-radius: var(--r-md);
@@ -211,6 +211,8 @@ header {
 .tool:hover:not(:disabled) { border-color: var(--ink); }
 .tool:active:not(:disabled) { background: var(--sunk); }
 .tool:disabled { color: var(--line-2); border-color: var(--line); }
+/* Reset waits for a second tap: armed, it turns to the warning colours */
+.tool.armed, .tool.armed:hover:not(:disabled) { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
 
 .note { margin: 0; color: var(--muted); font-size: var(--t-sm); }
 .callout {
@@ -295,10 +297,9 @@ ol li { margin: var(--s1) 0; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------------------------------------------------------------- map markers */
-/* S and F chips, numbered waypoint bullseyes like the watch's target icon, grey dots for skipped points */
+/* waypoints numbered 1 to N, bullseyes like the watch's target icon; grey dots for skipped points */
 .mk { display: grid; place-items: center; font: 700 15px/1 var(--display); border-radius: 50%; }
 .mk.wp { width: 30px; height: 30px; background: var(--wp); color: #2a1a00; border: 3px solid #0f2a3d; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, .3); }
-.mk.end { width: 30px; height: 30px; background: #0f2a3d; color: #fff; border: 3px solid #fff; border-radius: 7px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
 .mk.dropped { width: 14px; height: 14px; background: #8a9aa5; border: 2px solid #fff; }
 .me { width: 18px; height: 18px; border-radius: 50%; background: #2a7de1; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25), 0 1px 4px rgba(0, 0, 0, .3); }
 .popbtn { border: 1.5px solid var(--warn); color: var(--warn); background: var(--card); border-radius: var(--r-sm); padding: var(--s2) var(--s3); font-weight: 700; min-height: 44px; }
@@ -315,7 +316,6 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
 .menu .btn { justify-content: flex-start; width: 100%; }
 .menu .btn small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t-xs); }
 .menu .btn span { text-align: left; }
-.menu .btn.armed { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
 .dlg .done { align-self: flex-end; }
 
 /* ---------------------------------------------------------------- wide screens: panel beside the map */
@@ -354,7 +354,7 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="2" fill="currentColor"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 3.5v5h5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></symbol>
@@ -411,18 +411,20 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
         <button class="tool" id="reverse" type="button"><svg class="ic" aria-hidden="true"><use href="#i-reverse"/></svg>Reverse</button>
         <button class="tool" id="here" type="button" aria-label="Add a point at my position"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Add my position</button>
         <button class="tool" id="share" type="button"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Share link</button>
+        <button class="tool" id="reset" type="button"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg><span id="reset-label">Reset</span></button>
       </div>
+      <p class="sr" id="reset-live" aria-live="assertive"></p>
 
       <div class="empty" id="empty" hidden>
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="var(--line-2)" stroke-width="2" stroke-dasharray="4 5"/><circle cx="24" cy="24" r="12" fill="var(--wp)" stroke="var(--ink)" stroke-width="3"/><circle cx="24" cy="24" r="3.5" fill="var(--ink)"/></svg>
         <div>
-          <h2>Tap the map to set the start</h2>
-          <p>Then tap each waypoint in order, ending at the finish. Search to move the map, or open a GPX file.</p>
+          <h2>Tap the map to add waypoint 1</h2>
+          <p>Then tap each waypoint in order, 2, 3 and on to the last. Search to move the map, or open a GPX file.</p>
           <button class="btn" id="import-empty" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Open GPX file</button>
         </div>
       </div>
 
-      <p class="callout" id="example-note" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>This is an example course. Edit it, or start your own from Course.</span></p>
+      <p class="callout" id="example-note" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>This is an example course. Edit it, or tap Reset for an empty one.</span></p>
       <p class="callout" id="import-note" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span id="import-note-text"></span></p>
       <p class="callout" id="small-note" hidden></p>
 
@@ -463,7 +465,6 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
     <h2 id="courses-title">Course</h2>
     <p class="note">Courses are not saved. Copy a course for the watch, or share its link, before you leave this page.</p>
     <div class="menu">
-      <button class="btn" id="new" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span id="new-label">New course</span></button>
       <button class="btn" id="import" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg><span>Open GPX file<small>A route, waypoints or a recorded track</small></span></button>
     </div>
     <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>

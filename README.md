@@ -6,16 +6,21 @@ repository.
 
 Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home screen.
 
-- Tap the map to add waypoints. Drag a point to move it, tap it to delete it.
+- Tap the map to add waypoints, numbered 1, 2, 3 and on in the order the watch steers them. Drag a
+  point to move it, tap it to delete it.
 - Tap the course line to add a point on that leg. Undo takes back any edit.
-- "Reverse" turns the course around: the finish becomes the start.
+- "Reverse" turns the course around: the last waypoint becomes waypoint 1.
+- "Reset" clears the course to an empty one and leaves the map where it is. Nothing is saved, so on
+  a course you have edited it asks for a second tap ("Tap again to reset"); it stops waiting after
+  4 seconds or when you do anything else.
 - "Search for a place" moves the map to a beach, bay or town (search by OpenStreetMap's Nominatim).
   The locate button on the map shows where you are without adding a point; "Add my position" adds
   a point where you stand.
 - The leg table and total show kilometres, nautical miles or miles, the same choices as the
   watch's Units setting.
 - Every point is a waypoint, so you can set your own ideal line. The watch steers from each
-  waypoint to the next. A grey dot is under 10 m from the point before it, and the watch skips it.
+  waypoint to the next. A grey dot is under 10 m from the point before it, and the watch skips it,
+  so it takes no number. The leg table lists legs by waypoint number ("1 → 2").
 - "Open GPX file" (in the Course menu) imports a route, waypoints or a recorded track. A recorded
   track is reduced to its corners. A file of more than 1,000 points (more than the setting can
   hold) is cut to the waypoints the watch would keep. Files up to 100 MB are read.

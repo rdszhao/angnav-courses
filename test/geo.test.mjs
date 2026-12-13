@@ -36,16 +36,16 @@ test("distance and bearing of the first leg", () => {
 test("legs run from waypoint to waypoint", () => {
   const l = legs(C);
   assert.equal(l.length, 3);
-  assert.equal(l[0].label, "Start → 1");
-  assert.equal(l[1].label, "1 → 2");
-  assert.equal(l[2].label, "2 → Finish");
+  assert.equal(l[0].label, "1 → 2");
+  assert.equal(l[1].label, "2 → 3");
+  assert.equal(l[2].label, "3 → 4");
   assert.ok(Math.abs(l[0].metres - 3626) < 15);
   assert.ok(Math.abs(l[0].bearing - 90) < 0.5);
 });
 
 test("a gentle bend makes its own leg", () => {
   const l = legs(G);
-  assert.deepEqual(l.map((x) => x.label), ["Start → 1", "1 → Finish"]);
+  assert.deepEqual(l.map((x) => x.label), ["1 → 2", "2 → 3"]);
   assert.equal(l[0].to, 1);
 });
 
@@ -54,6 +54,13 @@ test("a point under 10 m from the previous one is dropped, as the watch does", (
   assert.deepEqual(roles(near), ["start", "dropped", "waypoint", "waypoint", "finish"]);
   assert.equal(legs(near)[0].from, 0);
   assert.equal(legs(near)[0].to, 2);
+});
+
+test("leg labels number the kept waypoints 1 to N, skipping a dropped point", () => {
+  const near = [C[0], { lat: C[0].lat, lon: C[0].lon + 5 / 103600 }, ...C.slice(1)];
+  const l = legs(near);
+  assert.deepEqual(l.map((x) => x.label), ["1 → 2", "2 → 3", "3 → 4"]);
+  for (const x of l) assert.doesNotMatch(x.label, /Start|Finish|S|F/);
 });
 
 test("over 500 points the watch keeps every other one, so the page does too", () => {

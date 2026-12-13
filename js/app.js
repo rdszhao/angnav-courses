@@ -25,16 +25,18 @@ const TAP_DELAY_MS = 280;          // a tap waits this long, so a double-tap can
 const LOCATE_GIVE_UP_MS = 30000;   // an unanswered location request (an ignored permission prompt)
 const TOAST_MS = 3200;
 const TOAST_LONG_MS = 6500;
+const RESET_ARMED_MS = 4000;      // how long Reset waits for its second tap
 
 const $ = (id) => document.getElementById(id);
 const el = {
   name: $("name"), legs: $("legs"), copy: $("copy"), status: $("status"), toast: $("toast"),
   undo: $("undo"), here: $("here"), reverse: $("reverse"), share: $("share"),
+  reset: $("reset"), resetLabel: $("reset-label"), resetLive: $("reset-live"),
   manualWrap: $("manual-wrap"), manual: $("manual"), manualLabel: $("manual-label"),
   exampleNote: $("example-note"), smallNote: $("small-note"), importNote: $("import-note"), importNoteText: $("import-note-text"),
   empty: $("empty"), readout: $("readout"), legTable: $("leg-table"), lineHint: $("line-hint"),
   totalValue: $("total-value"), totalUnit: $("total-unit"), legCount: $("leg-count"),
-  dialog: $("courses"), file: $("file"), newCourse: $("new"), newLabel: $("new-label"),
+  dialog: $("courses"), file: $("file"),
   search: $("search"), searchForm: $("search-form"), searchPop: $("search-pop"), searchResults: $("search-results"),
   searchMsg: $("search-msg"), searchLive: $("search-live"), searchClear: $("search-clear"), locate: $("locate"),
 };
@@ -103,16 +105,16 @@ const legHit = L.polyline([], { weight: 26, opacity: 0, interactive: true, class
 const markerLayer = L.layerGroup().addTo(map);
 let meMarker = null;
 
-// One icon per look, made once.
+// One icon per look, made once. Every waypoint the watch keeps has the same numbered look; a
+// point it skips (label "") is a grey dot.
 const icons = new Map();
-function icon(role, label) {
-  const key = `${role}:${label}`;
-  if (!icons.has(key)) {
-    icons.set(key, role === "dropped"
+function icon(label) {
+  if (!icons.has(label)) {
+    icons.set(label, label === ""
       ? L.divIcon({ className: "", html: '<div class="mk dropped"></div>', iconSize: [14, 14] })
-      : L.divIcon({ className: "", html: `<div class="mk ${role === "waypoint" ? "wp" : "end"}">${label}</div>`, iconSize: [30, 30] }));
+      : L.divIcon({ className: "", html: `<div class="mk wp">${label}</div>`, iconSize: [30, 30] }));
   }
-  return icons.get(key);
+  return icons.get(label);
 }
 
 // A tap adds a point after a short wait, so a double-tap can zoom instead. A tap on the course
@@ -155,9 +157,10 @@ function deleteButton(i) {
 }
 
 // How a point looks: its icon, its name for screen readers, and whether it sits above the others.
-function look(role, label) {
-  const title = role === "start" ? "Start" : role === "finish" ? "Finish" : role === "waypoint" ? `Waypoint ${label}` : "Skipped point";
-  return { key: `${role}:${label}`, icon: icon(role, label), title, zIndexOffset: role === "dropped" ? 0 : 500 };
+// label is the waypoint's number, or "" for a point the watch skips.
+function look(label) {
+  const title = label === "" ? "Skipped point" : `Waypoint ${label}`;
+  return { key: label, icon: icon(label), title, zIndexOffset: label === "" ? 0 : 500 };
 }
 
 function addMarker(i, p, lk) {
@@ -199,6 +202,7 @@ function snapshot() {
 }
 
 function change(fn) {
+  disarmReset();
   undoStack.push(snapshot());
   if (undoStack.length > 50) undoStack.shift();
   course.points = fn(course.points);
@@ -213,6 +217,7 @@ function change(fn) {
 }
 
 el.undo.addEventListener("click", () => {
+  disarmReset();
   if (!undoStack.length) return;
   Object.assign(course, undoStack.pop());
   render();
@@ -221,7 +226,7 @@ el.undo.addEventListener("click", () => {
 el.reverse.addEventListener("click", () => {
   if (course.points.length < 2) return;
   change(reversed);
-  toast("Reversed. The finish is now the start.");
+  toast("Reversed. The last waypoint is now waypoint 1.");
 });
 
 // Each request has a number; an answer to an older one, or one that came too late, is ignored.
@@ -360,11 +365,10 @@ function render() {
   legLine.setLatLngs(line);
   legHit.setLatLngs(line);
 
+  // waypoints are numbered 1 to N in order; a point the watch skips takes no number
   let wpNo = 0;
   pts.forEach((p, i) => {
-    const role = rv.roles[i];
-    const label = role === "start" ? "S" : role === "finish" ? "F" : role === "waypoint" ? String(++wpNo) : "";
-    const lk = look(role, label);
+    const lk = look(rv.roles[i] === "dropped" ? "" : String(++wpNo));
     const m = markers[i];
     if (!m) {
       markers[i] = addMarker(i, p, lk);
@@ -417,6 +421,7 @@ function render() {
 }
 
 function open(c) {
+  disarmReset();
   clearTimeout(tapTimer);
   lineTapped = false;
   course = { ...c, points: c.points.map(snap) };
@@ -616,38 +621,51 @@ el.searchClear.addEventListener("click", () => {
   el.search.focus();
 });
 
-// ---------------------------------------------------------------- course menu
+// ---------------------------------------------------------------- reset
 
-let clearArmed = false;
-let clearTimer = null;
-function resetClear() {
-  clearTimeout(clearTimer);
-  clearArmed = false;
-  el.newLabel.textContent = "New course";
-  el.newCourse.classList.remove("armed");
+// Nothing is saved, so Reset on a course with points in it takes a second tap. The first tap arms
+// it; it disarms after 4 s or on any other action.
+let resetArmed = false;
+let resetTimer = null;
+function disarmReset() {
+  clearTimeout(resetTimer);
+  if (!resetArmed) return;
+  resetArmed = false;
+  el.resetLabel.textContent = "Reset";
+  el.reset.classList.remove("armed");
+  el.resetLive.textContent = "";
 }
 
-$("open-courses").addEventListener("click", () => {
-  resetClear();
-  el.dialog.showModal();
-});
-$("close").addEventListener("click", () => el.dialog.close());
-
-// Nothing is saved, so clearing a course with points in it takes a second tap.
-el.newCourse.addEventListener("click", () => {
-  if (course.points.length && !course.example && !clearArmed) {
-    clearArmed = true;
-    el.newLabel.textContent = "Tap again to clear this course";
-    el.newCourse.classList.add("armed");
-    clearTimer = setTimeout(resetClear, 4000);
+el.reset.addEventListener("click", () => {
+  if (course.points.length && !course.example && !resetArmed) {
+    resetArmed = true;
+    el.resetLabel.textContent = "Tap again to reset";
+    el.reset.classList.add("armed");
+    el.resetLive.textContent = "Course not saved. Activate Reset again to clear it.";
+    resetTimer = setTimeout(disarmReset, RESET_ARMED_MS);
     return;
   }
-  resetClear();
+  // an empty course, keeping the map where it is
   const today = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
   clearHash();
   open({ name: `Course ${today}`, points: [] });
-  el.dialog.close();
+  toast("Course reset");
 });
+
+// Any other tap, click or typing disarms Reset (edits and new courses disarm it too).
+for (const type of ["click", "input"]) {
+  document.addEventListener?.(type, (e) => {
+    if (resetArmed && !el.reset.contains(e.target)) disarmReset();
+  }, true);
+}
+
+// ---------------------------------------------------------------- course menu
+
+$("open-courses").addEventListener("click", () => {
+  disarmReset();
+  el.dialog.showModal();
+});
+$("close").addEventListener("click", () => el.dialog.close());
 
 $("import").addEventListener("click", () => el.file.click());
 $("import-empty").addEventListener("click", () => el.file.click());
