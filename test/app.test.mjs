@@ -1,31 +1,59 @@
 // The page's wiring (js/app.js), run against a fake DOM and Leaflet (test/support/fake-page.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { load } from "./support/fake-page.mjs";
 
 const timers = (t) => t.mock.timers.enable({ apis: ["setTimeout"] });
 const settle = () => new Promise((r) => setImmediate(r));
 
-test("starts with the example course", async (t) => {
+// The page opens empty; most tests start from this 4-point course, opened from a GPX file.
+const FOUR = [[21.285, -157.84], [21.285, -157.805], [21.24, -157.77], [21.28, -157.73]];
+async function loadCourse(opts) {
+  const p = await load(opts);
+  await p.file("Test course.gpx", p.route(FOUR));
+  return p;
+}
+
+test("opens with an empty course; the first tap makes waypoint 1", async (t) => {
   timers(t);
   const p = await load();
-  assert.equal(p.$("name").value, "Example course");
-  assert.equal(p.legs(), 3);
-  assert.equal(p.markers().length, 4);
+  assert.equal(p.$("name").value, "My course");
+  assert.equal(p.markers().length, 0);
+  assert.equal(p.legs(), 0);
+  assert.equal(p.$("empty").hidden, false, "the empty state shows");
+  assert.equal(p.$("undo").disabled, true);
+  assert.deepEqual(p.log.view.center, [21.27, -157.79], "the map opens on O'ahu");
+  p.tap(21.3, -157.8);
+  t.mock.timers.tick(300);
+  assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1"]);
+  assert.equal(p.$("empty").hidden, true);
+  p.tap(21.31, -157.79);
+  t.mock.timers.tick(300);
+  assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1", "Waypoint 2"]);
+  assert.equal(p.$("name").value, "My course");
+});
+
+test("the empty state invites the first tap", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const empty = html.slice(html.indexOf('id="empty"'), html.indexOf("</div>", html.indexOf('id="empty"') + 600));
+  assert.match(empty, /<h2>Tap anywhere on the map to begin a course!<\/h2>/);
+  assert.match(empty, /id="import-empty"/, "Open GPX file stays");
+  assert.doesNotMatch(html, /example-note|Example course/);
 });
 
 test("a tap adds a point after a short wait; a double-tap does not", async (t) => {
   timers(t);
   const p = await load();
   p.tap(21.3, -157.8);
-  assert.equal(p.markers().length, 4);
+  assert.equal(p.markers().length, 0);
   t.mock.timers.tick(300);
-  assert.equal(p.markers().length, 5);
+  assert.equal(p.markers().length, 1);
   p.tap(21.31, -157.8);
   p.tap(21.31, -157.8);
   p.dblclick();
   t.mock.timers.tick(300);
-  assert.equal(p.markers().length, 5);
+  assert.equal(p.markers().length, 1);
 });
 
 test("a tap in another copy of the world adds the point at its real longitude", async (t) => {
@@ -40,7 +68,7 @@ test("a tap in another copy of the world adds the point at its real longitude", 
 
 test("editing only adds or moves the markers that changed", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   const made = p.log.markers.length;
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
@@ -58,7 +86,7 @@ test("editing only adds or moves the markers that changed", async (t) => {
 
 test("a marker being dragged is not moved back by a tap that lands meanwhile", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   p.tap(21.3, -157.8);
   const m = p.markers()[1];
   m.fire("dragstart");
@@ -70,7 +98,7 @@ test("a marker being dragged is not moved back by a tap that lands meanwhile", a
 
 test("markers are named for screen readers", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1", "Waypoint 2", "Waypoint 3", "Waypoint 4"]);
 });
 
@@ -87,14 +115,16 @@ test("every waypoint is numbered 1 to N in the same look; a skipped point is a g
   assert.deepEqual(p.$("legs").children.map((tr) => tr.children[0].textContent), ["1 → 2", "2 → 3"]);
 });
 
-test("undo goes back step by step, to the example", async (t) => {
+test("undo after the first tap goes back to the empty course", async (t) => {
   timers(t);
   const p = await load();
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
-  assert.equal(p.$("name").value, "My course");
+  assert.equal(p.markers().length, 1);
   p.$("undo").click();
-  assert.equal(p.$("name").value, "Example course");
+  assert.equal(p.markers().length, 0);
+  assert.equal(p.$("name").value, "My course");
+  assert.equal(p.$("empty").hidden, false);
   assert.equal(p.$("undo").disabled, true);
 });
 
@@ -102,12 +132,12 @@ test("a tap waiting to be added is dropped when the course is reset", async (t) 
   timers(t);
   const p = await load();
   p.tap(21.3, -157.8);
-  await p.$("reset").click();               // the example resets with one tap
+  await p.$("reset").click();               // an empty course resets with one tap
   t.mock.timers.tick(300);
   assert.equal(p.markers().length, 0);
 });
 
-test("Reset on the example or an empty course takes one tap", async (t) => {
+test("Reset on an empty course takes one tap", async (t) => {
   timers(t);
   const p = await load();
   await p.$("reset").click();
@@ -121,7 +151,8 @@ test("Reset on the example or an empty course takes one tap", async (t) => {
 
 test("Reset on an edited course needs a second tap, then empties it and keeps the map view", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
+  t.mock.timers.tick(4000);                 // the "Opened" toast goes
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
   const view = p.log.view;
@@ -146,7 +177,7 @@ test("Reset on an edited course needs a second tap, then empties it and keeps th
 
 test("an armed Reset disarms after 4 s, and an old timer does not cut a new arming short", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
   await p.$("reset").click();               // armed; its 4 s timer starts
@@ -168,7 +199,7 @@ test("an armed Reset disarms after 4 s, and an old timer does not cut a new armi
 
 test("an armed Reset disarms on any other action", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   p.tap(21.3, -157.8);
   t.mock.timers.tick(300);
   await p.$("reset").click();
@@ -187,7 +218,7 @@ test("an armed Reset disarms on any other action", async (t) => {
 
 test("copy puts the watch text on the clipboard", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("copy").click();
   assert.equal(p.log.clipboard, "21.28500,-157.84000;21.28500,-157.80500;21.24000,-157.77000;21.28000,-157.73000");
   assert.match(p.toast(), /^Copied/);
@@ -195,7 +226,7 @@ test("copy puts the watch text on the clipboard", async (t) => {
 
 test("copy without the clipboard API falls back to the copy command", async (t) => {
   timers(t);
-  const p = await load({ clipboard: "none", execCommand: true });
+  const p = await loadCourse({ clipboard: "none", execCommand: true });
   await p.$("copy").click();
   assert.equal(p.log.execCommand, "copy");
   assert.match(p.toast(), /^Copied/);
@@ -204,7 +235,7 @@ test("copy without the clipboard API falls back to the copy command", async (t) 
 
 test("copy refused everywhere shows the text to copy by hand", async (t) => {
   timers(t);
-  const p = await load({ clipboard: "deny", execCommand: false });
+  const p = await loadCourse({ clipboard: "deny", execCommand: false });
   await p.$("copy").click();
   assert.equal(p.$("manual-wrap").hidden, false);
   assert.match(p.$("manual").value, /^21\.28500,-157\.84000;/);
@@ -243,7 +274,7 @@ test("a position that arrives after the course changed is not added", async (t) 
 
 test("a location request that never answers gives the button back", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("here").click();
   assert.equal(p.$("here").disabled, true);
   t.mock.timers.tick(31000);
@@ -271,7 +302,7 @@ test("a GPX file named only '.gpx' still gets a name", async (t) => {
 
 test("a file that cannot be read says so", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.file("x.gpx", "", { fail: true });
   assert.match(p.toast(), /Could not read that file/);
   assert.equal(p.markers().length, 4);
@@ -323,7 +354,7 @@ test("without Leaflet (offline) the page says the map could not load", async (t)
 
 test("a drag that ends after the course was replaced does not edit the new course", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   const m = p.markers()[1];
   m.fire("dragstart");
   await p.file("route.gpx", p.route([[21.3, -157.8], [21.4, -157.8]]));
@@ -342,8 +373,9 @@ test("new markers are made with their final look (no default icon first)", async
 
 test("a course with no points shows the empty state, not the leg table", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   assert.equal(p.$("empty").hidden, true);
+  await p.$("reset").click();
   await p.$("reset").click();
   assert.equal(p.$("empty").hidden, false);
   assert.equal(p.$("leg-table").hidden, true);
@@ -353,7 +385,7 @@ test("a course with no points shows the empty state, not the leg table", async (
 
 test("a tap on the course line inserts a point into that leg, and undo takes it out", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   p.hitLine().fire("click");
   p.tap(21.262, -157.787);   // on the second leg
   t.mock.timers.tick(300);
@@ -372,7 +404,7 @@ test("a tap on the course line inserts a point into that leg, and undo takes it 
 
 test("a double-tap on the course line zooms and adds nothing", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   p.hitLine().fire("click");
   p.tap(21.262, -157.787);
   p.hitLine().fire("click");
@@ -384,20 +416,20 @@ test("a double-tap on the course line zooms and adds nothing", async (t) => {
 
 test("reverse turns the course around, and undo puts it back", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("reverse").click();
   assert.equal(p.markers()[0].getLatLng().lng, -157.73);
   assert.equal(p.markers()[3].getLatLng().lng, -157.84);
   assert.match(p.toast(), /Reversed/);
-  assert.equal(p.$("name").value, "My course");
+  assert.equal(p.$("name").value, "Test course");
   await p.$("undo").click();
   assert.equal(p.markers()[0].getLatLng().lng, -157.84);
-  assert.equal(p.$("name").value, "Example course");
+  assert.equal(p.$("undo").disabled, true);
 });
 
 test("units change the leg table and total, not the course", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   const firstLeg = () => p.$("legs").children[0].children[1].textContent;
   assert.match(firstLeg(), /^3\.63 km$/);
   const km = Number(p.$("total-value").textContent);
@@ -415,33 +447,33 @@ test("units change the leg table and total, not the course", async (t) => {
 
 test("share link copies a link that opens the same course", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("share").click();
-  assert.match(p.log.clipboard, /^https:\/\/example\.test\/angnav-courses\/#n=Example%20course&p=[A-Za-z0-9_-]+$/);
+  assert.match(p.log.clipboard, /^https:\/\/example\.test\/angnav-courses\/#n=Test%20course&p=[A-Za-z0-9_-]+$/);
   assert.match(p.toast(), /Link copied/);
   const link = p.log.clipboard;
   const q = await load({ hash: link.slice(link.indexOf("#")) });
-  assert.equal(q.$("name").value, "Example course");
+  assert.equal(q.$("name").value, "Test course");
   assert.deepEqual(q.markers().map((m) => [m.getLatLng().lat, m.getLatLng().lng]), [[21.285, -157.84], [21.285, -157.805], [21.24, -157.77], [21.28, -157.73]]);
-  assert.equal(q.$("example-note").hidden, true, "a shared course is not the example");
+  assert.equal(q.$("undo").disabled, true);
   assert.match(q.toast(), /from a link/);
 });
 
 test("share link uses the share sheet when there is one; closing it does nothing", async (t) => {
   timers(t);
-  const p = await load({ share: "ok" });
+  const p = await loadCourse({ share: "ok" });
   await p.$("share").click();
-  assert.equal(p.log.shared.title, "Example course");
-  assert.match(p.log.shared.url, /#n=Example%20course&p=/);
+  assert.equal(p.log.shared.title, "Test course");
+  assert.match(p.log.shared.url, /#n=Test%20course&p=/);
   assert.equal(p.log.clipboard, null);
-  const q = await load({ share: "cancel" });
+  const q = await loadCourse({ share: "cancel" });
   await q.$("share").click();
   assert.equal(q.log.clipboard, null);
 });
 
 test("editing a course from a link drops the link from the address bar", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("share").click();
   const link = p.log.clipboard;
   const q = await load({ hash: link.slice(link.indexOf("#")) });
@@ -451,24 +483,25 @@ test("editing a course from a link drops the link from the address bar", async (
   assert.equal(q.log.replaced.at(-1), "/angnav-courses/");
 });
 
-test("a broken link opens the example and says why", async (t) => {
+test("a broken link opens an empty course and says why", async (t) => {
   timers(t);
   const p = await load({ hash: "#n=x&p=!!!" });
-  assert.equal(p.$("name").value, "Example course");
+  assert.equal(p.$("name").value, "My course");
+  assert.equal(p.markers().length, 0);
   assert.match(p.toast(), /broken/);
   assert.equal(p.log.replaced.at(-1), "/angnav-courses/");
 });
 
 test("a link opened while the page is open replaces the course", async (t) => {
   timers(t);
-  const p = await load();
+  const p = await loadCourse();
   await p.$("share").click();
   const link = p.log.clipboard;
   p.tap(21.3, -157.7);
   t.mock.timers.tick(300);
   p.goTo(link.slice(link.indexOf("#")));
   assert.equal(p.markers().length, 4);
-  assert.equal(p.$("name").value, "Example course");
+  assert.equal(p.$("name").value, "Test course");
 });
 
 test("locate me moves the map and adds no point", async (t) => {
@@ -479,7 +512,7 @@ test("locate me moves the map and adds no point", async (t) => {
   assert.equal(p.$("locate").disabled, true);
   p.log.geo[0].ok({ coords: { latitude: 21.4, longitude: -157.7, accuracy: 9 } });
   assert.deepEqual(p.log.view.center, [21.4, -157.7]);
-  assert.equal(p.markers().length, 4);
+  assert.equal(p.markers().length, 0);
   assert.equal(p.$("undo").disabled, true);
   assert.equal(p.$("locate").disabled, false);
   assert.equal(p.log.extraMarkers.length, 1, "a dot shows where you are");
@@ -512,7 +545,7 @@ test("place search shows results and choosing one flies the map there", async (t
   await p.$("search").dispatch("keydown", { key: "Enter", preventDefault() {} });
   assert.deepEqual(p.log.fitted, [[21.39, -157.73], [21.4, -157.72]]);
   assert.equal(p.$("search-pop").hidden, true);
-  assert.equal(p.markers().length, 4, "searching adds no point");
+  assert.equal(p.markers().length, 0, "searching adds no point");
 });
 
 test("place search offline says it needs a connection", async (t) => {

@@ -6,6 +6,9 @@ repository.
 
 Open it at https://rdszhao.github.io/angnav-courses/ and add it to your home screen.
 
+**Tap anywhere on the map to begin a course!** The page opens with an empty course; your first tap
+is waypoint 1.
+
 - Tap the map to add waypoints, numbered 1, 2, 3 and on in the order the watch steers them. Drag a
   point to move it, tap it to delete it.
 - Tap the course line to add a point on that leg. Undo takes back any edit.
@@ -40,7 +43,7 @@ tiles. The unit choice also lasts only while the page is open.
 precision; deltas; zigzag; 5-bit chunks), with each 6-bit chunk written in the URL-safe base64
 alphabet (`A-Z a-z 0-9 - _`) instead of as `chr(63 + chunk)`, so links need no escaping in chat
 apps. `n` is the course name, URL-encoded. A link of more than 20,000 characters or 1,000 points,
-or one that does not decode, says why and opens the example course (or keeps the one already open). Editing a course opened from a
+or one that does not decode, says why and opens an empty course (or keeps the one already open). Editing a course opened from a
 link removes the link from the address bar, so a reload never brings back an older version.
 
 ## Place search

@@ -39,17 +39,26 @@ async (page) => {
   await page.reload();
   await page.waitForTimeout(1000);
 
-  // starts with the example, and keeps nothing in browser storage
-  R.example = (await page.inputValue('#name')) === 'Example course' && (await legs()) === 3;
+  // opens empty, inviting the first tap; the first tap is waypoint 1; nothing in browser storage
+  const isEmptyStart = async () => (await page.inputValue('#name')) === 'My course' && (await marks()) === 0
+    && (await page.isVisible('#empty')) && (await page.textContent('#empty h2')).trim() === 'Tap anywhere on the map to begin a course!'
+    && (await page.isVisible('#import-empty'));
+  R.emptyStart = await isEmptyStart();
   R.noSideScroll = await noSideScroll();
   await tap(0.3, 0.75); await page.waitForTimeout(450);
-  R.tapAdds = (await legs()) === 4;
+  R.firstTapIsWaypoint1 = (await page.$$eval('.leaflet-marker-icon:has(.mk)', m => m.map(x => x.title).join())) === 'Waypoint 1'
+    && (await page.isHidden('#empty'));
   await page.click('#undo'); await page.waitForTimeout(200);
-  R.undo = (await legs()) === 3;
+  R.undoToEmpty = (await marks()) === 0 && (await page.isVisible('#empty')) && (await page.isDisabled('#undo'));
   await tap(0.3, 0.75); await page.waitForTimeout(450);
+  await tap(0.6, 0.6); await page.waitForTimeout(450);
+  R.tapAdds = (await legs()) === 1 && (await page.$$eval('.mk.wp', m => m.map(x => x.textContent).join())) === '1,2';
   R.nothingStored = await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0 && document.cookie === '');
   await page.reload(); await page.waitForTimeout(1000);
-  R.reloadForgets = (await page.inputValue('#name')) === 'Example course' && (await legs()) === 3;
+  R.reloadForgets = await isEmptyStart();
+
+  // the rest works on a 4-point course opened from a GPX file
+  await load([[21.285, -157.84], [21.285, -157.805], [21.24, -157.77], [21.28, -157.73]]);
 
   // copy gives the watch text, confirmed by a toast that goes away
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write', 'geolocation'], { origin: URL.slice(0, -1) });
@@ -83,7 +92,8 @@ async (page) => {
   const startAt = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
   R.reverse = Math.abs(finishAt[0] - startAt[0]) < 2 && Math.abs(finishAt[1] - startAt[1]) < 2 && (await page.textContent('#toast')).includes('Reversed');
   await page.click('#undo'); await page.waitForTimeout(200);
-  R.reverseUndo = (await page.inputValue('#name')) === 'Example course';
+  const backAt = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
+  R.reverseUndo = (await page.inputValue('#name')) === 'test' && Math.abs(backAt[0] - x1) < 2 && Math.abs(backAt[1] - y1) < 2;
 
   // share link: copied (no share sheet here), and opening it brings back the same course
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
@@ -103,7 +113,8 @@ async (page) => {
   R.editDropsHash = (await page.evaluate(() => location.hash)) === '';
   await page.goto('about:blank');
   await page.goto(URL + '#n=x&p=***'); await page.waitForTimeout(1000);
-  R.badLink = (await page.inputValue('#name')) === 'Example course' && (await page.textContent('#toast')).includes('broken');
+  R.badLink = (await page.inputValue('#name')) === 'My course' && (await marks()) === 0 && (await page.textContent('#toast')).includes('broken');
+  await load([[21.285, -157.84], [21.285, -157.805]]);
 
   // locate me: the map moves to the position and no point is added
   await page.context().setGeolocation({ latitude: 21.275, longitude: -157.825, accuracy: 12 });

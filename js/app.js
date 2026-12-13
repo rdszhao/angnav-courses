@@ -8,16 +8,8 @@ import { courseToHash, courseFromHash } from "./share.js";
 import { formatDistance, toUnit, unitLabel, DEFAULT_UNIT } from "./units.js";
 import { createSearch } from "./search.js";
 
-const EXAMPLE = {
-  name: "Example course",
-  example: true,
-  points: [
-    { lat: 21.285, lon: -157.84 },
-    { lat: 21.285, lon: -157.805 },
-    { lat: 21.24, lon: -157.77 },
-    { lat: 21.28, lon: -157.73 },
-  ],
-};
+// The page opens on an empty course: the first tap on the map makes waypoint 1.
+const DEFAULT_NAME = "My course";
 
 // GPX files over this size are refused: reading them could make a phone close the page.
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -33,7 +25,7 @@ const el = {
   undo: $("undo"), here: $("here"), reverse: $("reverse"), share: $("share"),
   reset: $("reset"), resetLabel: $("reset-label"), resetLive: $("reset-live"),
   manualWrap: $("manual-wrap"), manual: $("manual"), manualLabel: $("manual-label"),
-  exampleNote: $("example-note"), smallNote: $("small-note"), importNote: $("import-note"), importNoteText: $("import-note-text"),
+  smallNote: $("small-note"), importNote: $("import-note"), importNoteText: $("import-note-text"),
   empty: $("empty"), readout: $("readout"), legTable: $("leg-table"), lineHint: $("line-hint"),
   totalValue: $("total-value"), totalUnit: $("total-unit"), legCount: $("leg-count"),
   dialog: $("courses"), file: $("file"),
@@ -68,7 +60,7 @@ const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: 
 
 // Points are never changed in place: an edit makes a new list, so undo can keep the old lists
 // themselves rather than copies.
-let course = null;   // {name, points, example?}
+let course = null;   // {name, points}
 let undoStack = [];
 let unit = DEFAULT_UNIT;
 
@@ -196,9 +188,9 @@ function clearHash() {
 
 // ---------------------------------------------------------------- editing
 
-// What undo restores: the points, and whether this was still the example.
+// What undo restores: the points and the name.
 function snapshot() {
-  return { points: course.points, example: !!course.example, name: course.name };
+  return { points: course.points, name: course.name };
 }
 
 function change(fn) {
@@ -206,11 +198,6 @@ function change(fn) {
   undoStack.push(snapshot());
   if (undoStack.length > 50) undoStack.shift();
   course.points = fn(course.points);
-  if (course.example) {
-    // editing the example turns it into the owner's own course
-    course.example = false;
-    course.name = "My course";
-  }
   el.importNote.hidden = true;
   clearHash();
   render();
@@ -305,10 +292,6 @@ el.locate.addEventListener("click", () => {
 
 el.name.addEventListener("input", () => {
   course.name = el.name.value.trim() || "Untitled course";
-  if (course.example) {
-    course.example = false;
-  }
-  el.exampleNote.hidden = true;
   clearHash();
 });
 
@@ -352,7 +335,6 @@ function render() {
   const ls = rv.legs;
 
   if (el.name.value !== course.name) el.name.value = course.name;
-  el.exampleNote.hidden = !course.example;
   el.undo.disabled = undoStack.length === 0;
   el.reverse.disabled = pts.length < 2;
   el.share.disabled = pts.length === 0;
@@ -419,6 +401,8 @@ function render() {
   else if (problem) say(problem, "bad");
   else say(`${rv.chars.toLocaleString("en-US")} characters, fits the watch setting.`);
 }
+
+const emptyCourse = () => ({ name: DEFAULT_NAME, points: [] });
 
 function open(c) {
   disarmReset();
@@ -637,7 +621,7 @@ function disarmReset() {
 }
 
 el.reset.addEventListener("click", () => {
-  if (course.points.length && !course.example && !resetArmed) {
+  if (course.points.length && !resetArmed) {
     resetArmed = true;
     el.resetLabel.textContent = "Tap again to reset";
     el.reset.classList.add("armed");
@@ -702,13 +686,13 @@ el.file.addEventListener("change", async () => {
 
 // ---------------------------------------------------------------- start
 
-// A share link opens its course; a broken one says so and opens the example.
+// A share link opens its course; a broken one says so and opens an empty course.
 function openFromLink() {
   const found = courseFromHash(globalThis.location?.hash);
   if (!found) return false;
   if (found.error) {
     clearHash();
-    if (!course) open(EXAMPLE);
+    if (!course) open(emptyCourse());
     toast(found.error, "bad");
     return true;
   }
@@ -718,4 +702,4 @@ function openFromLink() {
 }
 
 globalThis.addEventListener?.("hashchange", openFromLink);
-if (!openFromLink()) open(EXAMPLE);
+if (!openFromLink()) open(emptyCourse());
