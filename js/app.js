@@ -92,6 +92,8 @@ locateControl.onAdd = () => {
 locateControl.addTo(map);
 
 const legLine = L.polyline([], { color: "#0f2a3d", weight: 4, opacity: 0.9, interactive: false }).addTo(map);
+let lineIdx = [];    // which points the leg line runs through (skipped points are left out)
+let dragFrame = 0;
 // A wide invisible line over the legs takes taps that add a point on the line.
 const legHit = L.polyline([], { weight: 26, opacity: 0, interactive: true, className: "leg-hit" }).addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
@@ -161,6 +163,15 @@ function addMarker(i, p, lk) {
   m.on("dragstart", () => {
     m.held = course;
     m.closePopup();
+  });
+  // the leg line follows the point while it is dragged (at most once per frame)
+  m.on("drag", () => {
+    if (dragFrame || course !== m.held || !lineIdx.includes(i)) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      const ll = m.getLatLng();
+      legLine.setLatLngs(lineIdx.map((k) => (k === i ? [ll.lat, ll.lng] : [course.points[k].lat, course.points[k].lon])));
+    });
   });
   m.on("dragend", () => {
     const forCourse = m.held;
@@ -343,7 +354,8 @@ function render() {
   el.legTable.hidden = ls.length === 0;
   el.lineHint.hidden = ls.length === 0;
 
-  const line = ls.length ? [pts[ls[0].from], ...ls.map((l) => pts[l.to])].map((p) => [p.lat, p.lon]) : [];
+  lineIdx = ls.length ? [ls[0].from, ...ls.map((l) => l.to)] : [];
+  const line = lineIdx.map((k) => [pts[k].lat, pts[k].lon]);
   legLine.setLatLngs(line);
   legHit.setLatLngs(line);
 
