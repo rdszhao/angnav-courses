@@ -31,7 +31,14 @@ is waypoint 1.
 - "Copy for watch" copies the course as `lat,lon;lat,lon;...`. Paste it into the field's Course
   setting in the Connect IQ app.
 - "Share link" sends a link that opens the same course, for the rest of the group. The course
-  travels in the link itself (`#n=<name>&p=<points>`), so nothing is stored anywhere.
+  travels in the link itself (`#p=<points>`), so nothing is stored anywhere.
+- "Paste coordinates" (in the Course menu, and on the empty course) opens a course a friend sent
+  you: the text from "Copy for watch", a share link, or GPX text. Points may also go one a line,
+  with a comma or a space between latitude and longitude. A line that is not one point is skipped,
+  and the page says how many it skipped.
+- "Hide panel" folds the panel under the map down to one bar (the course length and legs), so the
+  map gets the screen while you place waypoints. "Show panel" brings it back. On a wide screen the
+  folded bar floats over the map's lower left corner.
 
 Nothing is saved: a course lasts only while the page is open, so copy it for the watch or share its
 link before you leave. Nothing is sent to a server except place searches (to Nominatim) and map
@@ -42,7 +49,7 @@ tiles. The unit choice also lasts only while the page is open.
 `p` is the polyline algorithm used by Google's encoded polylines (5 decimals, the watch's
 precision; deltas; zigzag; 5-bit chunks), with each 6-bit chunk written in the URL-safe base64
 alphabet (`A-Z a-z 0-9 - _`) instead of as `chr(63 + chunk)`, so links need no escaping in chat
-apps. `n` is the course name, URL-encoded. A link of more than 20,000 characters or 1,000 points,
+apps. Courses have no names. Older links also carry `n=<name>`, which is ignored. A link of more than 20,000 characters or 1,000 points,
 or one that does not decode, says why and opens an empty course (or keeps the one already open). Editing a course opened from a
 link removes the link from the address bar, so a reload never brings back an older version.
 
@@ -57,7 +64,7 @@ cancel a request whose answer is no longer wanted.
 - `js/geo.js` - the waypoint rules, a port of `source/Course.mc` in the data field. Change both
   together.
 - `js/format.js` - the watch text, GPX import and the checks that stop a course going to the watch.
-- `js/share.js` - share links; `js/units.js` - distance units; `js/edit.js` - insert on a leg and
+- `js/share.js` - share links and pasted courses; `js/units.js` - distance units; `js/edit.js` - insert on a leg and
   reverse; `js/search.js` - place search requests.
 - `js/app.js` - the page.
 

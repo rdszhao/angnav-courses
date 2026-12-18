@@ -17,9 +17,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-/* One screen, made for a phone held in one hand outdoors. Header with the course name, the map,
-   then a panel: the course length read out like the watch, the editing tools, the legs, and the
-   copy step pinned at the bottom. On a wide screen the panel sits beside the map.
+/* One screen, made for a phone held in one hand outdoors. Header, the map, then a panel: the
+   course length read out like the watch, the editing tools, the legs, and the copy step pinned at
+   the bottom. The panel folds down to one bar to give the map the screen. On a wide screen the
+   panel sits beside the map, and folded it floats over the map's lower left corner.
    Colours borrow the watch field: target orange for waypoints and the main action, deep-water navy
    for legs and chrome. */
 :root {
@@ -94,14 +95,10 @@ header {
   background: var(--bar); color: var(--bar-ink);
 }
 .mark { width: 26px; height: 26px; flex: none; }
-.name-wrap { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; align-items: center; gap: var(--s1); border-bottom: 2px solid transparent; }
-.name-wrap:focus-within { border-bottom-color: var(--wp); }
-.name-wrap .ic { width: 16px; height: 16px; color: var(--bar-muted); }
-#name {
-  flex: 1 1 auto; min-width: 5ch; max-width: 100%; field-sizing: content; background: transparent; border: 0; padding: var(--s1) 0;
-  font: 700 var(--t-xl)/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink); text-overflow: ellipsis;
+.title {
+  flex: 0 1 auto; min-width: 0; margin: 0 auto 0 0; padding: var(--s1) 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 var(--t-xl)/1.1 var(--display); letter-spacing: .01em; color: var(--bar-ink);
 }
-#name:focus { outline: none; }
 .hbtn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--s3);
   background: transparent; color: var(--bar-ink); border: 1.5px solid color-mix(in srgb, var(--bar-ink) 45%, transparent);
@@ -184,6 +181,26 @@ header {
   display: flex; flex-direction: column; gap: var(--s3);
 }
 
+/* the fold bar: hides the panel's contents so the map gets the screen, and brings them back */
+.fold {
+  flex: none; display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 40px;
+  padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) 0 max(var(--gutter), env(safe-area-inset-left, 0px));
+  border: 0; border-bottom: 1px solid var(--line); background: var(--card); color: var(--muted);
+  font-size: var(--t-sm); font-weight: 700; position: relative;
+}
+.fold:hover { color: var(--ink); }
+.fold .grip { position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-2); }
+.fold-summary { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font: 700 var(--t-lg)/1 var(--display); letter-spacing: .02em; }
+.fold-label { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s1); }
+.fold .ic { width: 18px; height: 18px; transition: transform .15s; }
+.fold[aria-expanded="true"] .fold-summary { visibility: hidden; }
+.fold[aria-expanded="false"] .ic { transform: rotate(180deg); }
+#panel.folded { flex: none; }
+#panel.folded .scroll, #panel.folded #status, #panel.folded #copy { display: none; }
+/* folded, the copy step keeps only the toasts, which then rise above the bar */
+#panel.folded .copybar { order: -1; padding: 0; border: 0; gap: 0; }
+#panel.folded .fold { border-bottom: 0; min-height: calc(48px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+
 /* the readout: course length, set like the watch's numbers */
 .readout { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .total { display: flex; align-items: baseline; gap: 6px; margin-right: auto; min-width: 0; }
@@ -252,6 +269,13 @@ details summary { font-weight: 700; cursor: pointer; min-height: 32px; }
 ol { margin: var(--s2) 0 0; padding-left: 1.4em; }
 ol li { margin: var(--s1) 0; }
 
+#paste-text { width: 100%; min-height: 96px; resize: vertical; font: .85rem/1.3 ui-monospace, Menlo, monospace; border: 1.5px solid var(--line-2); border-radius: var(--r-sm); padding: var(--s2); background: var(--sunk); color: var(--ink); }
+.paste { display: flex; flex-direction: column; gap: var(--s2); border-top: 1px solid var(--line); padding-top: var(--s3); }
+.paste label { font-weight: 700; }
+.paste .row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.paste-msg { margin: 0; font-size: var(--t-sm); color: var(--warn); font-weight: 700; }
+.paste-msg:empty { display: none; }
+.empty .row { display: flex; gap: var(--s2); flex-wrap: wrap; }
 #manual { width: 100%; min-height: 84px; font: .85rem/1.3 ui-monospace, Menlo, monospace; border: 1.5px solid var(--line-2); border-radius: var(--r-sm); padding: var(--s2); background: var(--sunk); color: var(--ink); }
 
 /* the copy step: outside the scrolling area, so it is always on screen */
@@ -326,6 +350,12 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   .scroll { padding: var(--s4) var(--s5); gap: var(--s4); }
   .copybar { padding: var(--s3) var(--s5) var(--s4); }
   .search { top: var(--s4); left: var(--s4); }
+  #panel.folded {
+    position: absolute; z-index: 1050; left: var(--s4); bottom: var(--s5); width: 340px;
+    border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow);
+  }
+  #panel.folded .fold { border-radius: var(--r-md); padding: 0 var(--s4); min-height: 48px; }
+  #panel.folded #toast { left: 0; right: 0; }
 }
 @media (max-width: 379px) {
   :root { --gutter: 12px; }
@@ -358,16 +388,13 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></symbol>
-  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9.5 10h5M9.5 13.5h5M9.5 17h3"/></symbol>
 </svg>
 
 <header>
   <svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="#f59a00" stroke="#f4f8fa" stroke-width="2"/><circle cx="13" cy="13" r="6" fill="none" stroke="#0f2a3d" stroke-width="2.5"/><circle cx="13" cy="13" r="2" fill="#0f2a3d"/></svg>
-  <label class="name-wrap">
-    <span class="sr">Course name</span>
-    <input id="name" autocomplete="off" enterkeyhint="done" maxlength="60">
-    <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
-  </label>
+  <h1 class="title">Angular Nav courses</h1>
   <button class="hbtn" id="open-courses" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg><span class="label">Course</span><span class="sr"> menu</span></button>
 </header>
 
@@ -395,6 +422,11 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
   </div>
 
   <section id="panel" aria-label="Course">
+    <button class="fold" id="fold" type="button" aria-expanded="true" aria-controls="scroll">
+      <span class="grip" aria-hidden="true"></span>
+      <span class="fold-summary" id="fold-summary"></span>
+      <span class="fold-label"><span id="fold-label">Hide panel</span><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+    </button>
     <div class="scroll" id="scroll">
       <div class="readout" id="readout">
         <p class="total" id="total" aria-live="off"><span class="big" id="total-value">0.00</span><span class="unit" id="total-unit">km</span><span class="legs" id="leg-count"></span></p>
@@ -419,8 +451,11 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="var(--line-2)" stroke-width="2" stroke-dasharray="4 5"/><circle cx="24" cy="24" r="12" fill="var(--wp)" stroke="var(--ink)" stroke-width="3"/><circle cx="24" cy="24" r="3.5" fill="var(--ink)"/></svg>
         <div>
           <h2>Tap anywhere on the map to begin a course!</h2>
-          <p>Your first tap is waypoint 1. Then tap each waypoint in order, 2, 3 and on to the last. Search to move the map, or open a GPX file.</p>
-          <button class="btn" id="import-empty" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Open GPX file</button>
+          <p>Your first tap is waypoint 1. Then tap each waypoint in order, 2, 3 and on to the last. Search to move the map, open a GPX file, or paste a friend's coordinates.</p>
+          <div class="row">
+            <button class="btn" id="import-empty" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Open GPX file</button>
+            <button class="btn" id="paste-empty" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-paste"/></svg>Paste coordinates</button>
+          </div>
         </div>
       </div>
 
@@ -467,6 +502,13 @@ dialog::backdrop { background: rgba(5, 15, 25, .55); }
       <button class="btn" id="import" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg><span>Open GPX file<small>A route, waypoints or a recorded track</small></span></button>
     </div>
     <input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" hidden>
+    <div class="paste">
+      <label for="paste-text">Paste coordinates</label>
+      <p class="note" id="paste-hint">Paste the text from Copy for watch, or a share link. The course replaces the one on the map.</p>
+      <textarea id="paste-text" aria-describedby="paste-hint paste-msg" placeholder="21.39751,-157.72658;21.41020,-157.70841" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <p class="paste-msg" id="paste-msg" role="alert"></p>
+      <div class="row"><button class="btn" id="paste-open" type="button"><svg class="ic" aria-hidden="true"><use href="#i-paste"/></svg>Open these coordinates</button></div>
+    </div>
     <button class="btn done" id="close" type="button">Done</button>
   </div>
 </dialog>

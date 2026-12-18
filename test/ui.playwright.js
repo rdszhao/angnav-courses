@@ -40,9 +40,9 @@ async (page) => {
   await page.waitForTimeout(1000);
 
   // opens empty, inviting the first tap; the first tap is waypoint 1; nothing in browser storage
-  const isEmptyStart = async () => (await page.inputValue('#name')) === 'My course' && (await marks()) === 0
+  const isEmptyStart = async () => (await marks()) === 0
     && (await page.isVisible('#empty')) && (await page.textContent('#empty h2')).trim() === 'Tap anywhere on the map to begin a course!'
-    && (await page.isVisible('#import-empty'));
+    && (await page.isVisible('#import-empty')) && (await page.isVisible('#paste-empty'));
   R.emptyStart = await isEmptyStart();
   R.noSideScroll = await noSideScroll();
   await tap(0.3, 0.75); await page.waitForTimeout(450);
@@ -93,27 +93,26 @@ async (page) => {
   R.reverse = Math.abs(finishAt[0] - startAt[0]) < 2 && Math.abs(finishAt[1] - startAt[1]) < 2 && (await page.textContent('#toast')).includes('Reversed');
   await page.click('#undo'); await page.waitForTimeout(200);
   const backAt = await centre('.leaflet-marker-icon[title="Waypoint 1"]');
-  R.reverseUndo = (await page.inputValue('#name')) === 'test' && Math.abs(backAt[0] - x1) < 2 && Math.abs(backAt[1] - y1) < 2;
+  R.reverseUndo = Math.abs(backAt[0] - x1) < 2 && Math.abs(backAt[1] - y1) < 2;
 
   // share link: copied (no share sheet here), and opening it brings back the same course
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
   await tap(0.3, 0.75); await page.waitForTimeout(450);
-  await page.fill('#name', 'Kailua & back');
   await page.click('#share');
   const link = await page.evaluate(() => navigator.clipboard.readText());
-  R.shareCopied = /#n=Kailua%20%26%20back&p=[A-Za-z0-9_-]+$/.test(link) && (await page.textContent('#toast')).includes('Link copied');
+  R.shareCopied = /#p=[A-Za-z0-9_-]+$/.test(link) && (await page.textContent('#toast')).includes('Link copied');
   await page.click('#copy');
   const before = await page.evaluate(() => navigator.clipboard.readText());
   await page.goto('about:blank');
   await page.goto(link); await page.waitForTimeout(1000);
   await page.click('#copy');
   const after = await page.evaluate(() => navigator.clipboard.readText());
-  R.shareRoundTrip = (await page.inputValue('#name')) === 'Kailua & back' && before === after && (await legs()) === 4;
+  R.shareRoundTrip = before === after && (await legs()) === 4;
   await tap(0.6, 0.8); await page.waitForTimeout(450);
   R.editDropsHash = (await page.evaluate(() => location.hash)) === '';
   await page.goto('about:blank');
   await page.goto(URL + '#n=x&p=***'); await page.waitForTimeout(1000);
-  R.badLink = (await page.inputValue('#name')) === 'My course' && (await marks()) === 0 && (await page.textContent('#toast')).includes('broken');
+  R.badLink = (await marks()) === 0 && (await page.textContent('#toast')).includes('broken');
   await load([[21.285, -157.84], [21.285, -157.805]]);
 
   // locate me: the map moves to the position and no point is added
@@ -195,6 +194,42 @@ async (page) => {
   R.smallNote = (await page.isVisible('#small-note')) && !(await page.isDisabled('#copy'));
   await load(Array.from({ length: 5000 }, (_, i) => [21.3 + (i % 2) * 0.0005, -157.9 + i * 0.0003]));
   R.thinned = (await page.textContent('#import-note')).includes('more points than the watch') && (await marks()) <= 501;
+
+  // paste coordinates: a friend's watch text opens as the course; text with none says so in the menu
+  await page.click('#open-courses');
+  await page.fill('#paste-text', 'hello');
+  await page.click('#paste-open');
+  R.pasteBad = (await page.evaluate(() => document.getElementById('courses').open)) && (await page.textContent('#paste-msg')).includes('No coordinates found');
+  await page.fill('#paste-text', '21.39751,-157.72658;21.41020,-157.70841;21.42000,-157.70000');
+  R.pasteTyping = (await page.textContent('#paste-msg')) === '';
+  await page.click('#paste-open'); await page.waitForTimeout(300);
+  R.paste = !(await page.evaluate(() => document.getElementById('courses').open)) && (await marks()) === 3 && (await legs()) === 2
+    && (await page.textContent('#toast')).includes('Opened 3 points');
+  await page.click('#copy');
+  R.pasteRoundTrip = (await page.evaluate(() => navigator.clipboard.readText())) === '21.39751,-157.72658;21.41020,-157.70841;21.42000,-157.70000';
+
+  // fold: the panel folds to one bar, the map takes the room, taps still add points, toasts still show
+  const mapBefore = await page.locator('#map').boundingBox();
+  await page.click('#fold'); await page.waitForTimeout(300);
+  const mapFolded = await page.locator('#map').boundingBox();
+  const fb = await page.locator('#fold').boundingBox();
+  R.foldHides = (await page.isHidden('#copy')) && (await page.isHidden('#scroll')) && (await page.getAttribute('#fold', 'aria-expanded')) === 'false'
+    && (await page.textContent('#fold-summary')).includes('2 legs') && (await page.isVisible('#fold-summary'));
+  R.foldMapGrows = mapFolded.width * mapFolded.height > mapBefore.width * mapBefore.height * 1.2;
+  R.foldBarOnScreen = fb.y >= 0 && fb.y + fb.height <= vh && fb.x >= 0 && fb.x + fb.width <= vw && fb.height >= 40;
+  await tap(0.5, 0.3); await page.waitForTimeout(450);
+  R.foldTapAdds = (await marks()) === 4 && (await page.textContent('#fold-summary')).includes('3 legs');
+  // a course pasted while folded: the panel stays folded and its toast shows above the bar
+  await page.click('#open-courses');
+  await page.fill('#paste-text', '21.39751,-157.72658;21.41020,-157.70841;21.42000,-157.70000');
+  await page.click('#paste-open'); await page.waitForTimeout(300);
+  const tb = await page.locator('#toast .toast').boundingBox();
+  const fb2 = await page.locator('#fold').boundingBox();
+  R.foldToastShows = !!tb && tb.y >= 0 && tb.y + tb.height <= fb2.y + 1 && (await page.getAttribute('#fold', 'aria-expanded')) === 'false';
+  await page.click('#fold'); await page.waitForTimeout(300);
+  const mapAfter = await page.locator('#map').boundingBox();
+  R.unfold = (await page.isVisible('#copy')) && (await page.getAttribute('#fold', 'aria-expanded')) === 'true'
+    && Math.abs(mapAfter.height - mapBefore.height) < 2 && Math.abs(mapAfter.width - mapBefore.width) < 2;
 
   // double-tap zooms without adding points; copy button stays on screen; no sideways scroll
   await load([[21.285, -157.84], [21.285, -157.805]]);

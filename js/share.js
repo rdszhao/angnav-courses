@@ -1,18 +1,18 @@
 // A course in a link: the points go in the URL hash, so opening the link loads the course and
-// nothing is stored anywhere. Format: #n=<name>&p=<points>.
+// nothing is stored anywhere. Format: #p=<points>. Older links also carry n=<name>, which is
+// ignored (courses have no names now).
 //
 // <points> is the polyline algorithm (as Google's encoded polylines: precision 5, deltas, zigzag,
 // 5-bit chunks), with each 6-bit chunk written in the URL-safe base64 alphabet instead of as
 // chr(63 + chunk), so the link needs no escaping in chat apps.
 
-import { MAX_IMPORT } from "./format.js";
+import { MAX_IMPORT, importGpx, readCoordinates } from "./format.js";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const VALUE = new Map([...ALPHABET].map((ch, i) => [ch, i]));
 
 export const MAX_LINK_POINTS = MAX_IMPORT;   // more can never fit the watch setting
 export const MAX_HASH_CHARS = 20000;
-export const MAX_NAME = 60;
 
 function encodeValue(v) {
   let z = v < 0 ? ~(v << 1) : v << 1;
@@ -73,18 +73,13 @@ export function decodePoints(text) {
   return out;
 }
 
-function cleanName(name) {
-  // eslint-disable-next-line no-control-regex
-  return String(name || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
-}
-
 // The hash (without '#') for a course.
-export function courseToHash({ name, points }) {
-  return `n=${encodeURIComponent(cleanName(name))}&p=${encodePoints(points)}`;
+export function courseToHash({ points }) {
+  return `p=${encodePoints(points)}`;
 }
 
-// The course in a hash ('#n=..&p=..' or without '#'): {course} when it has one, {error} when it
-// has a course that cannot be read, null when it is not a course link at all.
+// The course in a hash ('#p=..' or without '#'): {course} when it has one, {error} when it has a
+// course that cannot be read, null when it is not a course link at all.
 export function courseFromHash(hash) {
   const s = String(hash || "").replace(/^#/, "");
   if (!s) return null;
@@ -95,5 +90,27 @@ export function courseFromHash(hash) {
   const points = decodePoints(poly.trim());
   if (!points || points.length === 0) return { error: "That course link is broken. Ask for a new one." };
   if (points.length > MAX_LINK_POINTS) return { error: "That course link has more points than the watch can take." };
-  return { course: { name: cleanName(params.get("n")) || "Shared course", points } };
+  return { course: { points } };
+}
+
+// A course from pasted text: the watch text ("lat,lon;lat,lon", or one point a line), a share
+// link, or the text of a GPX file. {points, skipped} when it has a course (skipped counts the
+// entries that are not a point), otherwise {error}.
+export function courseFromText(text) {
+  const s = String(text || "").trim();
+  if (!s) return { error: "Paste the coordinates first." };
+  const link = /[#&]p=([^\s&#]*)/.exec(s);
+  if (link) {
+    const found = courseFromHash(`p=${link[1]}`);
+    return found.error ? { error: found.error } : { points: found.course.points, skipped: 0 };
+  }
+  let points;
+  let skipped = 0;
+  if (s.includes("<")) points = importGpx(s).points;
+  else ({ points, skipped } = readCoordinates(s));
+  if (points.length > MAX_IMPORT) return { error: "That course has more points than the watch can take." };
+  if (points.length < 2) {
+    return { error: points.length ? "Only 1 point found. A course needs at least 2." : "No coordinates found. Paste them as latitude,longitude pairs, like 21.39751,-157.72658;21.41020,-157.70841." };
+  }
+  return { points, skipped };
 }

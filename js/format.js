@@ -53,17 +53,32 @@ function valid(lat, lon) {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 }
 
+// Read pasted coordinates: points split by ';' or new lines, each a latitude and a longitude
+// split by a comma or a space ("21.39751,-157.72658", "21.39751, -157.72658"). An entry that is
+// not exactly two numbers, or not on the globe, is skipped and counted. Points are rounded to the
+// 5 decimals the watch reads. Reading stops after MAX_IMPORT + 1 points.
+const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)/g;
+export function readCoordinates(text) {
+  const points = [];
+  let skipped = 0;
+  for (const entry of String(text).split(/[;\r\n]+/)) {
+    if (!entry.trim()) continue;
+    const nums = entry.match(NUMBER) || [];
+    const lat = Number(nums[0]);
+    const lon = Number(nums[1]);
+    if (nums.length !== 2 || !valid(lat, lon)) {
+      skipped++;
+      continue;
+    }
+    points.push(snap({ lat, lon }));
+    if (points.length > MAX_IMPORT) break;
+  }
+  return { points, skipped };
+}
+
 // Read a point list back. Pairs that are not two numbers are skipped.
 export function fromWatch(text) {
-  const out = [];
-  for (const pair of String(text).split(";")) {
-    const parts = pair.split(",").map((s) => s.trim());
-    if (parts.length !== 2 || parts.some((s) => s === "")) continue;
-    const lat = Number(parts[0]);
-    const lon = Number(parts[1]);
-    if (valid(lat, lon)) out.push({ lat, lon });
-  }
-  return out;
+  return readCoordinates(text).points;
 }
 
 // ---------------------------------------------------------------- GPX

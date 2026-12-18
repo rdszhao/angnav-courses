@@ -18,7 +18,6 @@ async function loadCourse(opts) {
 test("opens with an empty course; the first tap makes waypoint 1", async (t) => {
   timers(t);
   const p = await load();
-  assert.equal(p.$("name").value, "My course");
   assert.equal(p.markers().length, 0);
   assert.equal(p.legs(), 0);
   assert.equal(p.$("empty").hidden, false, "the empty state shows");
@@ -31,7 +30,6 @@ test("opens with an empty course; the first tap makes waypoint 1", async (t) => 
   p.tap(21.31, -157.79);
   t.mock.timers.tick(300);
   assert.deepEqual(p.markers().map((m) => m.options.title), ["Waypoint 1", "Waypoint 2"]);
-  assert.equal(p.$("name").value, "My course");
 });
 
 test("the empty state invites the first tap", () => {
@@ -123,7 +121,6 @@ test("undo after the first tap goes back to the empty course", async (t) => {
   assert.equal(p.markers().length, 1);
   p.$("undo").click();
   assert.equal(p.markers().length, 0);
-  assert.equal(p.$("name").value, "My course");
   assert.equal(p.$("empty").hidden, false);
   assert.equal(p.$("undo").disabled, true);
 });
@@ -142,7 +139,6 @@ test("Reset on an empty course takes one tap", async (t) => {
   const p = await load();
   await p.$("reset").click();
   assert.equal(p.markers().length, 0);
-  assert.match(p.$("name").value, /^Course /);
   assert.equal(p.toast(), "Course reset");
   await p.$("reset").click();
   assert.equal(p.$("reset").className.includes("armed"), false, "an empty course is not armed");
@@ -288,16 +284,8 @@ test("a GPX route opens with all its points", async (t) => {
   timers(t);
   const p = await load();
   await p.file("Molokai.gpx", p.route([[21.285, -157.84], [21.2851, -157.8225], [21.285, -157.805]]));
-  assert.equal(p.$("name").value, "Molokai");
   assert.equal(p.legs(), 2);
   assert.equal(p.$("courses").open, false);
-});
-
-test("a GPX file named only '.gpx' still gets a name", async (t) => {
-  timers(t);
-  const p = await load();
-  await p.file(".gpx", p.route([[21.3, -157.8], [21.4, -157.8]]));
-  assert.notEqual(p.$("name").value.trim(), "");
 });
 
 test("a file that cannot be read says so", async (t) => {
@@ -337,13 +325,6 @@ test("a course of over 150 waypoints notes that small-memory watches thin it", a
   assert.equal(p.$("small-note").hidden, false);
   assert.match(p.$("small-note").textContent, /150/);
   assert.equal(p.$("copy").disabled, false);
-});
-
-test("names are shown as text, never as markup", async (t) => {
-  timers(t);
-  const p = await load();
-  await p.file("<img src=x onerror=alert(1)>.gpx", p.route([[21.3, -157.8], [21.4, -157.8]]));
-  assert.equal(p.$("name").value, "<img src=x onerror=alert(1)>");
 });
 
 test("without Leaflet (offline) the page says the map could not load", async (t) => {
@@ -421,7 +402,6 @@ test("reverse turns the course around, and undo puts it back", async (t) => {
   assert.equal(p.markers()[0].getLatLng().lng, -157.73);
   assert.equal(p.markers()[3].getLatLng().lng, -157.84);
   assert.match(p.toast(), /Reversed/);
-  assert.equal(p.$("name").value, "Test course");
   await p.$("undo").click();
   assert.equal(p.markers()[0].getLatLng().lng, -157.84);
   assert.equal(p.$("undo").disabled, true);
@@ -449,11 +429,10 @@ test("share link copies a link that opens the same course", async (t) => {
   timers(t);
   const p = await loadCourse();
   await p.$("share").click();
-  assert.match(p.log.clipboard, /^https:\/\/example\.test\/angnav-courses\/#n=Test%20course&p=[A-Za-z0-9_-]+$/);
+  assert.match(p.log.clipboard, /^https:\/\/example\.test\/angnav-courses\/#p=[A-Za-z0-9_-]+$/);
   assert.match(p.toast(), /Link copied/);
   const link = p.log.clipboard;
   const q = await load({ hash: link.slice(link.indexOf("#")) });
-  assert.equal(q.$("name").value, "Test course");
   assert.deepEqual(q.markers().map((m) => [m.getLatLng().lat, m.getLatLng().lng]), [[21.285, -157.84], [21.285, -157.805], [21.24, -157.77], [21.28, -157.73]]);
   assert.equal(q.$("undo").disabled, true);
   assert.match(q.toast(), /from a link/);
@@ -463,8 +442,8 @@ test("share link uses the share sheet when there is one; closing it does nothing
   timers(t);
   const p = await loadCourse({ share: "ok" });
   await p.$("share").click();
-  assert.equal(p.log.shared.title, "Test course");
-  assert.match(p.log.shared.url, /#n=Test%20course&p=/);
+  assert.equal(p.log.shared.title, "Angular Nav course");
+  assert.match(p.log.shared.url, /#p=[A-Za-z0-9_-]+$/);
   assert.equal(p.log.clipboard, null);
   const q = await loadCourse({ share: "cancel" });
   await q.$("share").click();
@@ -486,7 +465,6 @@ test("editing a course from a link drops the link from the address bar", async (
 test("a broken link opens an empty course and says why", async (t) => {
   timers(t);
   const p = await load({ hash: "#n=x&p=!!!" });
-  assert.equal(p.$("name").value, "My course");
   assert.equal(p.markers().length, 0);
   assert.match(p.toast(), /broken/);
   assert.equal(p.log.replaced.at(-1), "/angnav-courses/");
@@ -501,7 +479,6 @@ test("a link opened while the page is open replaces the course", async (t) => {
   t.mock.timers.tick(300);
   p.goTo(link.slice(link.indexOf("#")));
   assert.equal(p.markers().length, 4);
-  assert.equal(p.$("name").value, "Test course");
 });
 
 test("locate me moves the map and adds no point", async (t) => {
@@ -570,4 +547,139 @@ test("toasts go away by themselves; warnings stay", async (t) => {
   t.mock.timers.tick(10000);
   assert.equal(p.toast(), "");
   assert.match(p.status(), /too close together/);
+});
+
+// ---------------------------------------------------------------- no course names
+
+test("courses have no name: the header has a title, not a name field", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /id="name"/);
+  assert.match(html, /<h1 class="title">Angular Nav courses<\/h1>/);
+});
+
+test("an older link with a name still opens its course", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  await p.$("share").click();
+  const hash = p.log.clipboard.slice(p.log.clipboard.indexOf("#")).replace("#p=", "#n=Old%20name&p=");
+  const q = await load({ hash });
+  assert.equal(q.markers().length, 4);
+  assert.match(q.toast(), /4 points from a link/);
+});
+
+// ---------------------------------------------------------------- folding the panel
+
+test("the panel folds to one bar and opens again; the map is told its size changed", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  const fold = p.$("fold");
+  await fold.click();
+  assert.equal(p.$("panel").classList.contains("folded"), true);
+  assert.equal(fold.getAttribute("aria-expanded"), "false");
+  assert.equal(p.$("fold-label").textContent, "Show panel");
+  assert.equal(p.log.resized, 1);
+  assert.deepEqual(p.log.resizeOptions, { pan: false });
+  assert.match(p.$("fold-summary").textContent, /^\d+\.\d\d km · 3 legs$/);
+  // edits go on while folded, and the bar keeps count
+  p.tap(21.3, -157.7);
+  t.mock.timers.tick(300);
+  assert.equal(p.$("panel").classList.contains("folded"), true);
+  assert.match(p.$("fold-summary").textContent, /· 4 legs$/);
+  await fold.click();
+  assert.equal(p.$("panel").classList.contains("folded"), false);
+  assert.equal(fold.getAttribute("aria-expanded"), "true");
+  assert.equal(p.$("fold-label").textContent, "Hide panel");
+  assert.equal(p.log.resized, 2);
+});
+
+test("the folded bar says when there is no course yet", async (t) => {
+  timers(t);
+  const p = await load();
+  assert.equal(p.$("fold-summary").textContent, "No course yet");
+  p.tap(21.3, -157.8);
+  t.mock.timers.tick(300);
+  assert.equal(p.$("fold-summary").textContent, "1 point");
+});
+
+// ---------------------------------------------------------------- paste coordinates
+
+async function paste(p, text) {
+  p.$("paste-text").value = text;
+  await p.$("paste-open").click();
+}
+
+test("pasted coordinates open as the course", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  p.$("scroll").scrollTop = 400;
+  await p.$("open-courses").click();
+  await paste(p, "21.39751,-157.72658;21.41020,-157.70841;21.42000,-157.70000");
+  assert.equal(p.$("courses").open, false);
+  assert.deepEqual(p.markers().map((m) => [m.getLatLng().lat, m.getLatLng().lng]), [[21.39751, -157.72658], [21.4102, -157.70841], [21.42, -157.7]]);
+  assert.equal(p.legs(), 2);
+  assert.equal(p.$("undo").disabled, true);
+  assert.equal(p.$("paste-text").value, "", "the box is emptied");
+  assert.equal(p.toast(), "Opened 3 points.");
+  assert.equal(p.$("scroll").scrollTop, 0, "the panel shows the new course from the top");
+});
+
+test("what Copy for watch gives opens the same course when pasted", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  await p.$("copy").click();
+  const q = await load();
+  await paste(q, p.log.clipboard);
+  assert.deepEqual(q.markers().map((m) => [m.getLatLng().lat, m.getLatLng().lng]), FOUR);
+});
+
+test("pasted coordinates may be one a line; lines that are not a point are skipped and counted", async (t) => {
+  timers(t);
+  const p = await load();
+  await paste(p, "Kailua loop\n21.39751, -157.72658\n21.41020 -157.70841\n\n");
+  assert.equal(p.markers().length, 2);
+  assert.equal(p.toast(), "Opened 2 points. Skipped 1 line that was not a point.");
+});
+
+test("a pasted share link opens its course", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  await p.$("share").click();
+  const q = await load();
+  await paste(q, `Try this one: ${p.log.clipboard}`);
+  assert.equal(q.markers().length, 4);
+});
+
+test("pasted text with no course says why, in the menu, and keeps the course", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  await p.$("open-courses").click();
+  await paste(p, "hello there");
+  assert.equal(p.$("courses").open, true);
+  assert.match(p.$("paste-msg").textContent, /No coordinates found/);
+  assert.equal(p.markers().length, 4);
+  await paste(p, "21.3,-157.8");
+  assert.match(p.$("paste-msg").textContent, /at least 2/);
+  await paste(p, "");
+  assert.match(p.$("paste-msg").textContent, /Paste the coordinates first/);
+  p.$("paste-text").value = "2";
+  await p.$("paste-text").dispatch("input");
+  assert.equal(p.$("paste-msg").textContent, "", "typing clears the message");
+});
+
+test("the empty state offers Paste coordinates, which opens the menu at the box", async (t) => {
+  timers(t);
+  const p = await load();
+  await p.$("paste-empty").click();
+  assert.equal(p.$("courses").open, true);
+  assert.equal(globalThis.document.activeElement, p.$("paste-text"));
+});
+
+test("pasting a course drops an older link from the address bar", async (t) => {
+  timers(t);
+  const p = await loadCourse();
+  await p.$("share").click();
+  const link = p.log.clipboard;
+  const q = await load({ hash: link.slice(link.indexOf("#")) });
+  await paste(q, "21.3,-157.8;21.4,-157.8");
+  assert.equal(q.log.replaced.at(-1), "/angnav-courses/");
 });

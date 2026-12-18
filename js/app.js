@@ -4,12 +4,9 @@
 import { toWatch, importGpx, review, snap } from "./format.js";
 import { SMALL_MAX_POINTS } from "./geo.js";
 import { insertOnLine, reversed } from "./edit.js";
-import { courseToHash, courseFromHash } from "./share.js";
+import { courseToHash, courseFromHash, courseFromText } from "./share.js";
 import { formatDistance, toUnit, unitLabel, DEFAULT_UNIT } from "./units.js";
 import { createSearch } from "./search.js";
-
-// The page opens on an empty course: the first tap on the map makes waypoint 1.
-const DEFAULT_NAME = "My course";
 
 // GPX files over this size are refused: reading them could make a phone close the page.
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -21,7 +18,7 @@ const RESET_ARMED_MS = 4000;      // how long Reset waits for its second tap
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  name: $("name"), legs: $("legs"), copy: $("copy"), status: $("status"), toast: $("toast"),
+  legs: $("legs"), copy: $("copy"), status: $("status"), toast: $("toast"),
   undo: $("undo"), here: $("here"), reverse: $("reverse"), share: $("share"),
   reset: $("reset"), resetLabel: $("reset-label"), resetLive: $("reset-live"),
   manualWrap: $("manual-wrap"), manual: $("manual"), manualLabel: $("manual-label"),
@@ -29,6 +26,8 @@ const el = {
   empty: $("empty"), readout: $("readout"), legTable: $("leg-table"), lineHint: $("line-hint"),
   totalValue: $("total-value"), totalUnit: $("total-unit"), legCount: $("leg-count"),
   dialog: $("courses"), file: $("file"),
+  scroll: $("scroll"), panel: $("panel"), fold: $("fold"), foldLabel: $("fold-label"), foldSummary: $("fold-summary"),
+  pasteText: $("paste-text"), pasteMsg: $("paste-msg"),
   search: $("search"), searchForm: $("search-form"), searchPop: $("search-pop"), searchResults: $("search-results"),
   searchMsg: $("search-msg"), searchLive: $("search-live"), searchClear: $("search-clear"), locate: $("locate"),
 };
@@ -60,7 +59,8 @@ const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: 
 
 // Points are never changed in place: an edit makes a new list, so undo can keep the old lists
 // themselves rather than copies.
-let course = null;   // {name, points}
+// The page opens on an empty course: the first tap on the map makes waypoint 1.
+let course = null;   // {points}
 let undoStack = [];
 let unit = DEFAULT_UNIT;
 
@@ -199,9 +199,9 @@ function clearHash() {
 
 // ---------------------------------------------------------------- editing
 
-// What undo restores: the points and the name.
+// What undo restores.
 function snapshot() {
-  return { points: course.points, name: course.name };
+  return { points: course.points };
 }
 
 function change(fn) {
@@ -301,9 +301,18 @@ el.locate.addEventListener("click", () => {
   });
 });
 
-el.name.addEventListener("input", () => {
-  course.name = el.name.value.trim() || "Untitled course";
-  clearHash();
+// ---------------------------------------------------------------- folding the panel
+
+// The panel folds down to its top bar, so the map gets the screen while waypoints go in. It
+// stays folded through edits and is not remembered after the page closes.
+el.fold.addEventListener("click", () => {
+  const fold = !el.panel.classList.contains("folded");
+  if (fold) el.panel.classList.add("folded");
+  else el.panel.classList.remove("folded");
+  el.fold.setAttribute("aria-expanded", fold ? "false" : "true");
+  el.foldLabel.textContent = fold ? "Show panel" : "Hide panel";
+  // the map's box changed size; keep what is on screen where it is
+  map.invalidateSize({ pan: false });
 });
 
 // ---------------------------------------------------------------- units
@@ -345,7 +354,6 @@ function render() {
   const rv = review(pts);
   const ls = rv.legs;
 
-  if (el.name.value !== course.name) el.name.value = course.name;
   el.undo.disabled = undoStack.length === 0;
   el.reverse.disabled = pts.length < 2;
   el.share.disabled = pts.length === 0;
@@ -397,7 +405,10 @@ function render() {
   const metres = ls.reduce((s, l) => s + l.metres, 0);
   setText(el.totalValue, toUnit(metres, unit).toFixed(2));
   setText(el.totalUnit, unitLabel(unit));
-  setText(el.legCount, `${ls.length} ${ls.length === 1 ? "leg" : "legs"}`);
+  const legWord = `${ls.length} ${ls.length === 1 ? "leg" : "legs"}`;
+  setText(el.legCount, legWord);
+  setText(el.foldSummary, ls.length ? `${toUnit(metres, unit).toFixed(2)} ${unitLabel(unit)} · ${legWord}`
+    : pts.length ? `${pts.length} ${pts.length === 1 ? "point" : "points"}` : "No course yet");
 
   el.smallNote.hidden = !rv.smallWatchThins;
   if (rv.smallWatchThins) {
@@ -414,16 +425,17 @@ function render() {
   else say(`${rv.chars.toLocaleString("en-US")} characters, fits the watch setting.`);
 }
 
-const emptyCourse = () => ({ name: DEFAULT_NAME, points: [] });
+const emptyCourse = () => ({ points: [] });
 
 function open(c) {
   disarmReset();
   clearTimeout(tapTimer);
   lineTapped = false;
-  course = { ...c, points: c.points.map(snap) };
+  course = { points: c.points.map(snap) };
   undoStack = [];
   el.importNote.hidden = true;
   render();
+  el.scroll.scrollTop = 0;   // a new course starts with its length in view
   fit();
 }
 
@@ -475,7 +487,7 @@ el.share.addEventListener("click", async () => {
   const url = `${location.href.split("#")[0]}#${courseToHash(course)}`;
   if (typeof navigator.share === "function") {
     try {
-      await navigator.share({ title: course.name, text: `${course.name}: a course for Angular Nav`, url });
+      await navigator.share({ title: "Angular Nav course", text: "A course for Angular Nav", url });
       return;
     } catch (e) {
       if (e?.name === "AbortError") return;   // closed the share sheet
@@ -642,9 +654,8 @@ el.reset.addEventListener("click", () => {
     return;
   }
   // an empty course, keeping the map where it is
-  const today = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
   clearHash();
-  open({ name: `Course ${today}`, points: [] });
+  open(emptyCourse());
   toast("Course reset");
 });
 
@@ -657,11 +668,35 @@ for (const type of ["click", "input"]) {
 
 // ---------------------------------------------------------------- course menu
 
-$("open-courses").addEventListener("click", () => {
+function showCourseMenu() {
   disarmReset();
+  el.pasteMsg.textContent = "";
   el.dialog.showModal();
-});
+}
+$("open-courses").addEventListener("click", showCourseMenu);
 $("close").addEventListener("click", () => el.dialog.close());
+
+// Paste coordinates: a friend's course, sent as the text from Copy for watch (or a share link).
+$("paste-empty").addEventListener("click", () => {
+  showCourseMenu();
+  el.pasteText.focus();
+});
+el.pasteText.addEventListener("input", () => {
+  el.pasteMsg.textContent = "";
+});
+$("paste-open").addEventListener("click", () => {
+  const found = courseFromText(el.pasteText.value);
+  if (found.error) {
+    el.pasteMsg.textContent = found.error;
+    return;
+  }
+  el.dialog.close();
+  el.pasteText.value = "";
+  clearHash();
+  open({ points: found.points });
+  const skipped = found.skipped ? ` Skipped ${found.skipped} ${found.skipped === 1 ? "line" : "lines"} that ${found.skipped === 1 ? "was" : "were"} not a point.` : "";
+  toast(`Opened ${found.points.length} points.${skipped}`, found.skipped ? "info" : "good", found.skipped ? TOAST_LONG_MS : TOAST_MS);
+});
 
 $("import").addEventListener("click", () => el.file.click());
 $("import-empty").addEventListener("click", () => el.file.click());
@@ -688,7 +723,7 @@ el.file.addEventListener("change", async () => {
     return;
   }
   clearHash();
-  open({ name: f.name.replace(/\.gpx$/i, "").trim() || "Imported course", points: gpx.points });
+  open({ points: gpx.points });
   toast(`Opened ${gpx.points.length} points from the file.`);
   if (gpx.thinned) {
     el.importNoteText.textContent = `That file has more points than the watch can take, so the course keeps the ${gpx.points.length} the watch would use.`;
@@ -709,7 +744,7 @@ function openFromLink() {
     return true;
   }
   open(found.course);
-  toast(`Opened ${found.course.name} from a link.`);
+  toast(`Opened a course of ${found.course.points.length} points from a link.`);
   return true;
 }
 

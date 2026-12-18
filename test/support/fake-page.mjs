@@ -100,6 +100,7 @@ function makeLeaflet(log) {
         getZoom() { return 12; },
         panTo() { return m; },
         closePopup() { return m; },
+        invalidateSize(o) { log.resized = (log.resized || 0) + 1; log.resizeOptions = o; return m; },
       });
       log.map = m;
       return m;
